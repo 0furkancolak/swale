@@ -93,6 +93,46 @@ crates = ["rust-i18n-*"]
 notice = "Copyright (c) 2021 Longbridge"
 source = "https://github.com/longbridge/rust-i18n LICENSE"
 
+[[holder]]
+crates = ["age *", "age-core *"]
+notice = "Copyright (c) 2019 Jack Grigg"
+source = "https://github.com/str4d/rage LICENSE-MIT"
+
+[[holder]]
+crates = ["cookie-factory *"]
+notice = "Copyright (c) 2017-2023 Geoffroy Couprie"
+source = "https://github.com/rust-bakery/cookie-factory LICENSES/MIT.txt"
+
+[[holder]]
+crates = ["fluent-langneg *"]
+notice = "Copyright Mozilla Foundation"
+source = "https://github.com/projectfluent/fluent-langneg-rs LICENSE-MIT"
+
+[[holder]]
+crates = ["intl_pluralrules *"]
+notice = "Copyright holder not stated. Authors named in Cargo.toml: Kekoa Riggin, Zibi Braniecki"
+source = "https://github.com/zbraniecki/pluralrules LICENSE-MIT names nobody"
+
+[[holder]]
+crates = ["io_tee *"]
+notice = "Copyright holder not stated. The repository belongs to TheOnlyMrCat"
+source = "https://github.com/TheOnlyMrCat/io_tee has no licence file"
+
+[[holder]]
+crates = ["keyed_priority_queue *"]
+notice = "Copyright (c) 2019 Angelicos Phosphoros"
+source = "https://github.com/AngelicosPhosphoros/keyed_priority_queue LICENSE.md"
+
+[[holder]]
+crates = ["tiberius-macros *"]
+notice = "Copyright (c) 2021 Tiberius Contributors"
+source = "https://github.com/tiberius-rs/tiberius LICENSE-MIT.txt"
+
+[[holder]]
+crates = ["tree-sitter-json *"]
+notice = "Copyright (c) 2014 Max Brunsfeld"
+source = "https://github.com/tree-sitter/tree-sitter-json LICENSE"
+
 # Notices that cargo-about does not know. A file is in the repository, or "crate version:path".
 
 [[extra]]
@@ -109,7 +149,7 @@ Copyright 2015 Martin Gräßlin
 Copyright 2015 Marco Martin
 The file is used unchanged. Its source code is at
 https://crates.io/api/v1/crates/wayland-protocols-plasma/0.3.12/download
-The source code of the whole program, with Cargo.lock, is at https://github.com/0furkancolak/tracelanes
+The source code of the whole program, with Cargo.lock, is at https://github.com/0furkancolak/swale
 It can be built again with a changed version of that file. The macOS program does not contain it."""
 files = ["wayland-protocols-plasma 0.3.12:plasma-wayland-protocols/LICENSES/LGPL-2.1-or-later.txt"]
 
@@ -124,3 +164,11 @@ files = ["packaging/licenses/harfrust-unicode.txt"]
 [[extra]]
 title = "Icons of Lucide in the window and in the logo"
 files = ["gpui-kit-assets 1.1.0:LICENSE-LUCIDE"]
+
+[[extra]]
+title = "Fonts of the logo and the pages in brand/, SIL Open Font License 1.1"
+files = ["brand/fonts/Outfit-LICENSE.txt", "brand/fonts/GeistMono-LICENSE.txt"]
+
+[[extra]]
+title = "Logos of databases"
+files = ["brand/engines/README.md"]

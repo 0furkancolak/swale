@@ -276,7 +276,7 @@ async fn opens_a_second_database_and_the_structure_of_a_table(cx: &mut TestAppCo
     wait_until(cx, "the structure", |cx| is_on_screen(window, "copy-ddl", cx));
 
     // The quick search opens a table by its name, whatever is on screen.
-    in_window(window, cx, |window, cx| window.press("cmd-k", cx));
+    in_window(window, cx, |window, cx| window.press("secondary-k", cx));
     in_window(window, cx, |window, cx| window.input("app", cx));
     in_window(window, cx, |window, cx| window.press("enter", cx));
     wait_until(cx, "the found table", |cx| current_database(&workspace, cx) == "swale_ui_first");
@@ -287,7 +287,7 @@ async fn opens_a_second_database_and_the_structure_of_a_table(cx: &mut TestAppCo
     wait_until(cx, "every row", |cx| loaded_rows(&workspace, cx) == Some(3));
 
     // It also looks for a text in the rows of the open table.
-    in_window(window, cx, |window, cx| window.press("cmd-k", cx));
+    in_window(window, cx, |window, cx| window.press("secondary-k", cx));
     in_window(window, cx, |window, cx| window.input("2", cx));
     in_window(window, cx, |window, cx| window.press("enter", cx));
     wait_until(cx, "the row with the text", |cx| loaded_rows(&workspace, cx) == Some(1));
@@ -314,7 +314,7 @@ async fn opens_a_second_database_and_the_structure_of_a_table(cx: &mut TestAppCo
 
     // So does one that breaks under an open table.
     break_connections();
-    in_window(window, cx, |window, cx| window.press("cmd-r", cx));
+    in_window(window, cx, |window, cx| window.press("secondary-r", cx));
     wait_until(cx, "the error under the rows", |cx| is_on_screen(window, "retry", cx));
     in_window(window, cx, |window, cx| window.click("retry", cx));
     wait_until(cx, "the rows after trying again", |cx| {
@@ -341,13 +341,13 @@ async fn the_keyboard_reaches_the_tree_and_the_page(cx: &mut TestAppContext) {
         in_window(window, cx, |window, cx| window.press(key, cx));
     };
     // Nothing has the focus yet.
-    press("cmd-shift-n", cx);
+    press("secondary-shift-n", cx);
     assert!(is_on_screen(window, "url", cx));
     press("escape", cx);
     wait_until(cx, "the tables", |cx| tree_row(window, "pears", cx).is_some());
 
     assert!(is_on_screen(window, "overview", cx));
-    press("cmd-shift-e", cx);
+    press("secondary-shift-e", cx);
     press("p", cx);
     press("e", cx);
     assert_eq!(tree_row(window, "apples", cx), None, "typing did not narrow the tree");
@@ -369,13 +369,13 @@ async fn the_keyboard_reaches_the_tree_and_the_page(cx: &mut TestAppContext) {
     click_tree_row(window, "apples", cx);
     wait_until(cx, "the empty table", |cx| loaded_rows(&workspace, cx) == Some(0));
 
-    press("cmd-b", cx);
+    press("secondary-b", cx);
     assert_eq!(tree_row(window, "pears", cx), None);
     press("f6", cx);
     assert!(tree_row(window, "pears", cx).is_some());
-    press("cmd-shift-h", cx);
+    press("secondary-shift-h", cx);
     assert!(is_on_screen(window, "examine-again", cx));
-    press("cmd-shift-o", cx);
+    press("secondary-shift-o", cx);
     assert!(is_on_screen(window, "overview", cx));
     std::fs::remove_dir_all(folder).unwrap();
 }
@@ -415,7 +415,7 @@ async fn an_unsaved_change_is_not_lost_without_asking(cx: &mut TestAppContext) {
     click_tree_row(window, "apples", cx);
     assert!(is_on_screen(window, "discard-changes", cx), "looking at another tab lost the change");
 
-    in_window(window, cx, |window, cx| window.press("cmd-w", cx));
+    in_window(window, cx, |window, cx| window.press("secondary-w", cx));
     assert!(is_on_screen(window, "ok", cx), "the tab closed without asking");
     in_window(window, cx, |window, cx| window.click("cancel", cx));
     assert!(is_on_screen(window, "discard-changes", cx), "staying lost the change");

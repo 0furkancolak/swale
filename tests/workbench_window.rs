@@ -132,31 +132,31 @@ async fn tabs_run_statements_and_come_back_at_the_next_start(cx: &mut TestAppCon
     let first = Shown::new(&folder, cx);
     wait_until(cx, "the database", |cx| first.workbench(cx).is_some());
 
-    first.press("cmd-t", cx);
+    first.press("secondary-t", cx);
     first.write("select 1; select id from orders; select nothing; select 4", cx);
-    first.press("cmd-shift-enter", cx);
+    first.press("secondary-shift-enter", cx);
     wait_until(cx, "the answers", |cx| first.answer_count(cx) == 4);
     assert!(first.is_on_screen("query-error", cx), "the third statement cannot run");
 
-    first.press("cmd-t", cx);
+    first.press("secondary-t", cx);
     first.write("select :id", cx);
     assert!(first.is_on_screen("parameter-id", cx));
-    first.press("cmd-t", cx);
+    first.press("secondary-t", cx);
     // The overview is the first tab.
     assert_eq!(first.tab_count(cx), 4);
-    first.press("cmd-w", cx);
-    first.press("cmd-2", cx);
+    first.press("secondary-w", cx);
+    first.press("secondary-2", cx);
     assert!(first.text(cx).starts_with("select 1;"));
-    first.press("cmd-/", cx);
+    first.press("secondary-/", cx);
     assert!(first.text(cx).starts_with("-- select 1;"));
-    first.press("cmd-9", cx);
+    first.press("secondary-9", cx);
     assert_eq!(first.text(cx), "select :id");
-    first.press("cmd-w", cx);
-    first.press("cmd-shift-t", cx);
+    first.press("secondary-w", cx);
+    first.press("secondary-shift-t", cx);
     assert_eq!(first.text(cx), "select :id");
 
     // The cross closes its tab, without pointing at it first.
-    first.press("cmd-t", cx);
+    first.press("secondary-t", cx);
     assert_eq!(first.tab_count(cx), 4);
     first.act(cx, |window, cx| {
         let crosses = window.find_all_by_role(Role::Button);
@@ -206,16 +206,16 @@ async fn a_statement_that_changes_data_waits_for_its_review(cx: &mut TestAppCont
     start(cx);
     let shown = Shown::new(&folder, cx);
     wait_until(cx, "the database", |cx| shown.workbench(cx).is_some());
-    shown.press("cmd-t", cx);
+    shown.press("secondary-t", cx);
     shown.write("select 1; delete from orders; select 3", cx);
-    shown.press("cmd-shift-enter", cx);
+    shown.press("secondary-shift-enter", cx);
     wait_until(cx, "the review", |cx| {
         let mut is_open = false;
         shown.act(cx, |window, cx| is_open = window.has_active_dialog(cx));
         is_open
     });
     // Neither of these keys says yes.
-    shown.press("cmd-enter", cx);
+    shown.press("secondary-enter", cx);
     shown.press("enter", cx);
     shown.press("escape", cx);
     assert!(shown.is_on_screen("run-and-change", cx));
@@ -265,7 +265,7 @@ async fn a_start_brings_back_what_is_still_there_and_runs_nothing(cx: &mut TestA
     assert_eq!(shown.answer_count(cx), 0);
     shown.act(cx, |window, cx| assert!(!window.has_active_dialog(cx)));
 
-    shown.press("cmd-2", cx);
+    shown.press("secondary-2", cx);
     wait_until(cx, "the filtered table", |cx| {
         let workbench = shown.workbench(cx).unwrap();
         workbench.read_with(cx, |workbench, cx| {
@@ -360,14 +360,14 @@ async fn earlier_queries_can_be_opened_again(cx: &mut TestAppContext) {
     start(cx);
     let shown = Shown::new(&folder, cx);
     wait_until(cx, "the database", |cx| shown.workbench(cx).is_some());
-    shown.press("cmd-t", cx);
+    shown.press("secondary-t", cx);
     shown.write("select 12345", cx);
     // SQLite has no plan to show, and the key does not run the statement instead.
-    shown.press("cmd-e", cx);
+    shown.press("secondary-e", cx);
     std::thread::sleep(Duration::from_millis(200));
     cx.run_until_parked();
     assert_eq!(shown.answer_count(cx), 0);
-    shown.press("cmd-enter", cx);
+    shown.press("secondary-enter", cx);
     wait_until(cx, "the answer", |cx| shown.answer_count(cx) == 1);
     let written = || {
         let files = std::fs::read_dir(folder.join("history")).ok()?;
@@ -377,11 +377,11 @@ async fn earlier_queries_can_be_opened_again(cx: &mut TestAppContext) {
     };
     wait_until(cx, "the history file", |_| written() == Some(true));
 
-    shown.press("cmd-t", cx);
-    shown.press("cmd-y", cx);
+    shown.press("secondary-t", cx);
+    shown.press("secondary-y", cx);
     shown.press("enter", cx);
     assert_eq!(shown.text(cx), "select 12345");
-    shown.press("cmd-,", cx);
+    shown.press("secondary-,", cx);
     shown.act(cx, |window, cx| assert!(window.has_active_dialog(cx), "the settings"));
     std::fs::remove_dir_all(folder).unwrap();
 }
@@ -393,7 +393,7 @@ async fn the_buttons_run_one_statement_or_all_and_a_pinned_answer_stays(cx: &mut
     start(cx);
     let shown = Shown::new(&folder, cx);
     wait_until(cx, "the database", |cx| shown.workbench(cx).is_some());
-    shown.press("cmd-t", cx);
+    shown.press("secondary-t", cx);
     shown.write("-- first\nselect 1;\n\nselect 2;", cx);
     // Line 1 holds only a comment, so the first statement has its button on line 2.
     assert!(!shown.is_on_screen(("run-statement", 0_usize), cx));
@@ -426,7 +426,7 @@ async fn many_tabs_scroll_and_leave_the_buttons_in_the_window(cx: &mut TestAppCo
     let shown = Shown::new(&folder, cx);
     wait_until(cx, "the database", |cx| shown.workbench(cx).is_some());
     for _ in 0..16 {
-        shown.press("cmd-t", cx);
+        shown.press("secondary-t", cx);
     }
     let crosses = |window: &Window| -> Vec<_> {
         let buttons = window.find_all_by_role(Role::Button);
@@ -456,11 +456,11 @@ async fn the_diagram_opens_once_as_a_tab(cx: &mut TestAppContext) {
     let shown = Shown::new(&folder, cx);
     wait_until(cx, "the database", |cx| shown.workbench(cx).is_some());
 
-    shown.press("cmd-shift-d", cx);
+    shown.press("secondary-shift-d", cx);
     wait_until(cx, "the diagram", |cx| shown.is_on_screen("diagram-menu", cx));
     // The overview is the first tab.
     assert_eq!(shown.tab_count(cx), 2);
-    shown.press("cmd-shift-d", cx);
+    shown.press("secondary-shift-d", cx);
     assert_eq!(shown.tab_count(cx), 2);
     _ = std::fs::remove_dir_all(folder);
 }

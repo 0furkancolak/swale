@@ -10,10 +10,14 @@ use gpui_kit::{
 };
 use swale::{
     backup::{self, Effect, Entry},
-    cloud,
     connections::{ClientAccess, Connection, Environment},
     secrets::{self, Credentials, Secret},
-    view::{ICloudChanged, TakenOver, open_export, open_icloud, open_import},
+    view::{TakenOver, open_export, open_import},
+};
+#[cfg(target_os = "macos")]
+use swale::{
+    cloud,
+    view::{ICloudChanged, open_icloud},
 };
 
 const PASSPHRASE: &str = "four words are better";
@@ -102,7 +106,7 @@ fn click(window: WindowHandle<Root>, id: impl Into<ElementId>, cx: &mut TestAppC
 fn type_into(window: WindowHandle<Root>, id: &'static str, text: &str, cx: &mut TestAppContext) {
     in_window(window, cx, |window, cx| {
         window.click(id, cx);
-        window.press("cmd-a", cx);
+        window.press("secondary-a", cx);
         window.input(text, cx);
     });
 }
@@ -111,6 +115,7 @@ fn type_into(window: WindowHandle<Root>, id: &'static str, text: &str, cx: &mut 
 async fn the_dialogs_ask_before_anything_leaves_or_is_replaced(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     secrets::keep_in_memory();
+    #[cfg(target_os = "macos")]
     cloud::keep_in_memory();
     let folder = std::env::temp_dir().join(format!("swale-backup-{}", std::process::id()));
     _ = fs::remove_dir_all(&folder);
@@ -175,9 +180,16 @@ async fn the_dialogs_ask_before_anything_leaves_or_is_replaced(cx: &mut TestAppC
     assert_eq!(secrets::load(&lab.connection).unwrap(), lab.credentials);
     assert_eq!(backup::effect_of(&shop, &connections), Effect::Replaces);
 
+    #[cfg(target_os = "macos")]
+    use_icloud(&connections, &lab, window, cx);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[cfg(target_os = "macos")]
+fn use_icloud(connections: &[Connection], lab: &Entry, window: WindowHandle<Root>, cx: &mut TestAppContext) {
     // iCloud: the switch leaves production out, which goes only after its name was typed.
     let marks = Rc::new(RefCell::new(Vec::new()));
-    let (keep, shown) = (marks.clone(), connections.clone());
+    let (keep, shown) = (marks.clone(), connections.to_vec());
     in_window(window, cx, |window, cx| {
         let view = open_icloud(shown, window, cx);
         cx.subscribe(&view, move |_, changed: &ICloudChanged, _| {
@@ -217,7 +229,6 @@ async fn the_dialogs_ask_before_anything_leaves_or_is_replaced(cx: &mut TestAppC
     assert_eq!(in_icloud(), ["Lab"]);
     assert_eq!(marks.borrow().last(), Some(&(lab.connection.id.clone(), false)));
     assert_eq!(secrets::load(&lab.connection).unwrap(), lab.credentials, "this Mac lost its own");
-    fs::remove_dir_all(folder).unwrap();
 }
 
 struct Empty;

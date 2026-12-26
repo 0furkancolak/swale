@@ -81,11 +81,11 @@ impl Screen<'_> {
     /// Replaces the value in the editor that is open, and saves after the review.
     fn write_and_save(&mut self, value: &str) {
         self.wait_for("Apply");
-        self.press("cmd-a");
+        self.press("secondary-a");
         self.act(|window, cx| window.input(value, cx));
         self.click("value-apply");
         self.wait_for("1 change, not saved");
-        self.press("cmd-s");
+        self.press("secondary-s");
         self.wait_for("Run change");
         self.click("confirm-change");
         self.wait_for("Saved 1 change");

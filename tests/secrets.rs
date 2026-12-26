@@ -209,6 +209,7 @@ fn a_login_inside_an_option_is_secret_too() {
     assert!(!url.contains("hunter2") && credentials.options.len() == 1, "{url}");
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn a_test_build_is_not_let_into_icloud() {
     let refusal = swale::cloud::check_available().unwrap_err().to_string();

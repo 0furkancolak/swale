@@ -163,7 +163,7 @@ fn use_the_window(folder: &Path, cx: &mut TestAppContext) {
 
     choose_in_menu(window, "pages", "New query", cx);
     in_window(window, cx, |window, cx| window.input("delete from order_lines", cx));
-    in_window(window, cx, |window, cx| window.press("cmd-enter", cx));
+    in_window(window, cx, |window, cx| window.press("secondary-enter", cx));
     wait_until(cx, "the review", |cx| is_on_screen(window, "confirm-change", cx));
     assert_eq!(count(&shop, "select count(*) from order_lines"), 650);
     if is_on_screen(window, "destroyed-name", cx) {

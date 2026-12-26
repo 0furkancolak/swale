@@ -18,6 +18,7 @@ LIST = ROOT / "THIRD_PARTY_LICENSES.txt"
 TARGETS = ["aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
 RULE = "=" * 80 + "\n"
 TEMPLATE_LINE = re.compile(r"^.*<(?:copyright holders?|owner)>.*$", re.MULTILINE)
+OWN_LICENCE = re.compile(r"(licen[sc]e|copying|copyright|unlicense)", re.IGNORECASE)
 CRATE_LINE = re.compile(r"^  (\S+ \d\S*)$", re.MULTILINE)
 # Notices of copied code. A crate may have them next to its own licence or deeper inside.
 COPIED_CODE_NOTICES = ["NOTICE*", "LICENSE-THIRD-PARTY*", "LICENSE-UNICODE*", "third_party/fiat/LICENSE"]
@@ -51,18 +52,29 @@ def notice_for(crate, holders):
     raise SystemExit(f"{crate} has no licence file: add its copyright holder to packaging/licenses.toml")
 
 
-def name_holders(section, holders):
+def own_licence(folder):
+    """The licence files of a crate that cargo-about did not recognise, because they hold more than one text."""
+    files = sorted(file for file in folder.iterdir() if file.is_file() and OWN_LICENCE.match(file.name))
+    return "\n\n".join(file.read_text(errors="replace").strip() for file in files)
+
+
+def name_holders(section, holders, folders):
     """Splits a section with a template text into one section for each copyright holder."""
     if not TEMPLATE_LINE.search(section):
         return [section]
     head, text = section.split("\n\n", 1)
     title = head.split("\n", 1)[0]
-    crates_by_notice = {}
+    crates_by_notice, crates_by_text = {}, {}
     for crate in CRATE_LINE.findall(head):
+        if own_text := own_licence(folders[crate]):
+            crates_by_text.setdefault(own_text, []).append(crate)
+            continue
         crates_by_notice.setdefault(notice_for(crate, holders), []).append(crate)
     return [f"{title}\nUsed by:\n" + "".join(f"  {crate}\n" for crate in crates) + "\n"
             + TEMPLATE_LINE.sub(lambda _: notice, text)
-            for notice, crates in crates_by_notice.items()]
+            for notice, crates in crates_by_notice.items()] + [
+        f"{title}\nUsed by:\n" + "".join(f"  {crate}\n" for crate in crates) + f"\n{own_text}\n\n"
+        for own_text, crates in crates_by_text.items()]
 
 
 def copied_code(folders):
@@ -88,11 +100,12 @@ def extra_section(extra, folders):
 def main():
     config = tomllib.loads((ROOT / "packaging/licenses.toml").read_text())
     shipped = shipped_crates()
-    folders = {crate: folder for crate, folder in package_folders().items() if crate in shipped}
+    every_folder = package_folders()
+    folders = {crate: folder for crate, folder in every_folder.items() if crate in shipped}
     listing = run("cargo", "about", "generate", "--locked",
                   "-c", "packaging/about.toml", "packaging/about.hbs")
     intro, *sections = listing.split(RULE)
-    sections = [part for section in sections for part in name_holders(section, config.get("holder", []))]
+    sections = [part for section in sections for part in name_holders(section, config.get("holder", []), every_folder)]
     sections += copied_code(folders)
     sections += [extra_section(extra, folders) for extra in config.get("extra", [])]
     text = intro + "".join(RULE + section for section in sections)

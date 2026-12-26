@@ -203,7 +203,7 @@ async fn nothing_but_a_deliberate_press_gives_an_approval_and_it_counts_once(cx:
     in_window(window, cx, |window, cx| window.click("confirm-change", cx));
     assert!(given.borrow().is_empty());
     in_window(window, cx, |window, cx| {
-        window.press("cmd-a", cx);
+        window.press("secondary-a", cx);
         window.input("Shop", cx);
     });
     in_window(window, cx, |window, cx| window.click("confirm-change", cx));

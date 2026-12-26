@@ -167,8 +167,8 @@ fn writes_what_is_drawn(
     assert!(text(cx).contains("Ref: customers.name > table_1.id"), "{}", text(cx));
 
     // The focus is on the canvas now, and undo still reaches the text.
-    in_window(window, cx, |window, cx| window.press("cmd-z", cx));
-    in_window(window, cx, |window, cx| window.press("cmd-z", cx));
+    in_window(window, cx, |window, cx| window.press("secondary-z", cx));
+    in_window(window, cx, |window, cx| window.press("secondary-z", cx));
     assert_eq!(text(cx), first);
 }
 
@@ -194,7 +194,7 @@ fn waits_for_a_yes_to_a_proposal(
     };
     show(cx);
     assert!(is_on_screen(window, "reject-design", cx));
-    for key in ["enter", "space", "cmd-enter", "cmd-z"] {
+    for key in ["enter", "space", "secondary-enter", "secondary-z"] {
         in_window(window, cx, |window, cx| window.press(key, cx));
     }
     assert_eq!(text(cx), before, "a key accepted the proposal or changed the text");

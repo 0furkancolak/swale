@@ -293,9 +293,9 @@ async fn edits_adds_and_deletes_rows(cx: &mut TestAppContext) {
     assert!(screen.shows("1 change, not saved"));
     screen.double_click(cell(1, NOTE));
     screen.wait_for("Apply");
-    screen.press("cmd-down");
+    screen.press("secondary-down");
     screen.input("end");
-    screen.press("cmd-enter");
+    screen.press("secondary-enter");
     assert!(!screen.shows("Apply") && screen.shows("2 changes"));
 
     // A new row starts at the first value the server does not fill in.
@@ -305,10 +305,10 @@ async fn edits_adds_and_deletes_rows(cx: &mut TestAppContext) {
     screen.press("enter");
     // The new row moved the others down by one.
     screen.click(cell(3, NAME));
-    screen.press("cmd-backspace");
+    screen.press("secondary-backspace");
     assert!(screen.shows("4 changes"));
 
-    screen.press("cmd-s");
+    screen.press("secondary-s");
     screen.wait_for("Review what will be destroyed");
     // Enter is for typing, so it must not save. A deletion needs the name of the table.
     screen.press("enter");
@@ -333,14 +333,14 @@ async fn edits_adds_and_deletes_rows(cx: &mut TestAppContext) {
     screen.input("mine");
     screen.press("enter");
     database.run("UPDATE items SET name = 'theirs' WHERE id = 1");
-    screen.press("cmd-s");
+    screen.press("secondary-s");
     screen.wait_for("Run change");
     // A person's own edit of one row takes one review, without typing a name, and Enter does not confirm it.
     assert!(!screen.has("accept-loss"), "a small edit is warned about first");
     assert!(!screen.has("destroyed-name"), "a small edit asks for a name");
     screen.press("enter");
     assert!(!screen.has("confirm-change") && screen.shows("1 change, not saved"), "Enter only cancels");
-    screen.press("cmd-s");
+    screen.press("secondary-s");
     screen.wait_for("Run change");
     screen.click("confirm-change");
     screen.wait_for("name is now theirs");
@@ -362,7 +362,7 @@ async fn edits_adds_and_deletes_rows(cx: &mut TestAppContext) {
     screen.double_click(cell(1, NAME));
     screen.input("wrong");
     screen.press("enter");
-    screen.press("cmd-s");
+    screen.press("secondary-s");
     screen.wait_for("Run change");
     screen.click("confirm-change");
     screen.wait_for("Saved 1 change");
@@ -375,7 +375,7 @@ async fn edits_adds_and_deletes_rows(cx: &mut TestAppContext) {
     screen.wait_for("Undid 1 change");
     assert_eq!(database.value(names).unwrap(), before);
     // The table that was open reads its rows again.
-    screen.press("cmd-w");
+    screen.press("secondary-w");
     screen.wait_for("3 rows");
     assert!(screen.shows("theirs") && !screen.shows("wrong"));
 
@@ -390,7 +390,7 @@ async fn edits_adds_and_deletes_rows(cx: &mut TestAppContext) {
     let extending = left_edge.with_modifiers(Modifiers::shift());
     screen.act(|window, cx| window.click_with_options(("row", 0_usize), left_edge, cx));
     screen.act(|window, cx| window.click_with_options(("row", 2_usize), extending, cx));
-    screen.press("cmd-backspace");
+    screen.press("secondary-backspace");
     screen.wait_for("3 changes");
     screen.click("discard-changes");
     assert!(!screen.has_changes());
@@ -419,7 +419,7 @@ async fn a_typed_change_needs_a_second_press(cx: &mut TestAppContext) {
     let mut screen = open_database("swale-edit-window-query", "items", url, cx);
     screen.open_query();
     screen.input("update items set seen = 8 where id < 3");
-    screen.press("cmd-enter");
+    screen.press("secondary-enter");
     // The review opened by itself, and leaving it runs nothing.
     screen.wait_for("Review what will be destroyed");
     screen.press("escape");
@@ -430,7 +430,7 @@ async fn a_typed_change_needs_a_second_press(cx: &mut TestAppContext) {
     screen.press("space");
     screen.input("or true");
     assert!(!screen.shows("Run and change data"));
-    screen.press("cmd-enter");
+    screen.press("secondary-enter");
     // There is a way back, so nothing warns of a loss first.
     screen.wait_for("Review what will be destroyed");
     screen.click("destroyed-name");
@@ -461,7 +461,7 @@ async fn exports_a_table_and_an_answer(cx: &mut TestAppContext) {
     assert!(content.contains(&"long ".repeat(200)), "{content}");
     screen.open_query();
     screen.input("select id, note from items order by id");
-    screen.press("cmd-enter");
+    screen.press("secondary-enter");
     screen.wait_for("third");
     let content = export(&mut screen);
     assert_eq!(content, format!("id,note\r\n1,\r\n2,{}\r\n3,third\r\n", "long ".repeat(200)));
@@ -480,10 +480,10 @@ async fn follows_the_cell_to_where_it_is(cx: &mut TestAppContext) {
     screen.open("items");
     screen.wait_for("150 rows");
     screen.click(cell(0, 1));
-    screen.press("cmd-down");
-    screen.press("cmd-right");
+    screen.press("secondary-down");
+    screen.press("secondary-right");
     assert!(screen.has(cell(149, 29)) && !screen.has(cell(0, 29)));
-    screen.press("cmd-n");
+    screen.press("secondary-n");
     assert!(screen.has(cell(0, 0)) && !screen.has(cell(149, 0)));
     screen.press("enter");
     for _ in 0..29 {
@@ -502,11 +502,11 @@ async fn works_without_a_mouse(cx: &mut TestAppContext) {
 
     // To the edges.
     screen.click(cell(1, 1));
-    screen.press("cmd-down");
-    screen.press("cmd-right");
+    screen.press("secondary-down");
+    screen.press("secondary-right");
     assert_eq!(screen.selected_cell(), Some((2, 4)));
-    screen.press("cmd-up");
-    screen.press("cmd-left");
+    screen.press("secondary-up");
+    screen.press("secondary-left");
     assert_eq!(screen.selected_cell(), Some((0, 0)));
     screen.press("pagedown");
     assert_eq!(screen.selected_cell(), Some((2, 0)));
@@ -518,7 +518,7 @@ async fn works_without_a_mouse(cx: &mut TestAppContext) {
     screen.wait_for("Apply");
     screen.press("escape");
     assert!(!screen.shows("Apply"));
-    screen.press("cmd-left");
+    screen.press("secondary-left");
     assert_eq!(screen.selected_cell(), Some((1, 0)), "the keys go to the table again");
     screen.click(cell(0, 1));
     screen.press("enter");
@@ -531,27 +531,27 @@ async fn works_without_a_mouse(cx: &mut TestAppContext) {
     screen.press("enter");
     screen.input("renamed");
     screen.press("enter");
-    screen.press("cmd-n");
+    screen.press("secondary-n");
     assert!(screen.shows("2 changes"));
     screen.click(cell(3, 1));
-    screen.press("cmd-backspace");
+    screen.press("secondary-backspace");
     assert!(screen.shows("3 changes"));
-    screen.press("cmd-z");
-    screen.press("cmd-z");
+    screen.press("secondary-z");
+    screen.press("secondary-z");
     assert!(screen.shows("1 change, not saved") && screen.shows("renamed"));
-    screen.press("cmd-z");
+    screen.press("secondary-z");
     assert!(!screen.has_changes() && !screen.shows("renamed"));
     for _ in 0..3 {
-        screen.press("cmd-shift-z");
+        screen.press("secondary-shift-z");
     }
     assert!(screen.shows("3 changes"));
-    screen.press("cmd-shift-z");
+    screen.press("secondary-shift-z");
     assert!(screen.shows("3 changes") && !screen.has("confirm-change"));
     assert_eq!(
         database.value("SELECT string_agg(name, ' ' ORDER BY id) FROM items").as_deref(),
         Some("one two three")
     );
-    screen.press("cmd-s");
+    screen.press("secondary-s");
     screen.wait_for("Review what will be destroyed");
     screen.press("escape");
     assert!(!screen.has("accept-loss") && !screen.has("confirm-change") && screen.shows("3 changes"));
@@ -559,7 +559,7 @@ async fn works_without_a_mouse(cx: &mut TestAppContext) {
 
     // The filter, where the keys of the table are only text.
     screen.click(cell(0, 0));
-    screen.press("cmd-f");
+    screen.press("secondary-f");
     screen.input("id = 2 ");
     screen.press("space");
     screen.press("enter");
@@ -567,7 +567,7 @@ async fn works_without_a_mouse(cx: &mut TestAppContext) {
 
     // The ending decides about the format.
     let path = std::env::temp_dir().join(format!("swale-export-{}.json", std::process::id()));
-    screen.press("cmd-shift-s");
+    screen.press("secondary-shift-s");
     screen.cx.simulate_new_path_selection(|_| Some(path.clone()));
     screen.wait_for("Exported 1 row\n");
     let content = std::fs::read_to_string(&path).unwrap();
@@ -708,7 +708,7 @@ async fn copies_rows_and_pastes_new_ones(cx: &mut TestAppContext) {
     let extending = ClickOptions::new().with_modifiers(Modifiers::shift());
     screen.click(cell(1, CITY));
     screen.act(|window, cx| window.click_with_options(cell(3, CITY), extending, cx));
-    screen.press("cmd-c");
+    screen.press("secondary-c");
     copied(&mut screen, "2\tRome\t\n3\tIzmir\t\n4\tOslo\tb");
     screen.act(|window, cx| window.right_click(cell(3, CITY), cx));
     screen.pick("Copy as INSERT");
@@ -727,12 +727,12 @@ async fn copies_rows_and_pastes_new_ones(cx: &mut TestAppContext) {
         ))
     });
     screen.click(cell(0, CITY));
-    screen.press("cmd-v");
+    screen.press("secondary-v");
     screen.wait_for("2 changes, not saved");
     let count =
         || file.open().query_row("SELECT count(*) FROM people", [], |row| row.get::<_, i64>(0)).unwrap();
     assert_eq!(count(), 4);
-    screen.press("cmd-s");
+    screen.press("secondary-s");
     screen.wait_for("Run change");
     screen.click("confirm-change");
     screen.wait_for("Saved 2 changes");
@@ -741,7 +741,7 @@ async fn copies_rows_and_pastes_new_ones(cx: &mut TestAppContext) {
     // One value goes into the cell.
     screen.act(|_, cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("Berlin".into())));
     screen.click(cell(1, CITY));
-    screen.press("cmd-v");
+    screen.press("secondary-v");
     screen.wait_for("1 change, not saved");
     assert!(screen.shows("Berlin"));
 }
@@ -754,17 +754,17 @@ async fn gives_many_cells_one_value_and_finds_rows(cx: &mut TestAppContext) {
     screen.wait_for("4 rows");
     const CITY: u64 = 1;
     screen.click(cell(0, CITY));
-    screen.press("cmd-shift-f");
+    screen.press("secondary-shift-f");
     screen.input("OSL");
     screen.press("enter");
     assert_eq!(screen.selected_cell(), Some((3, CITY)));
-    screen.press("cmd-a");
+    screen.press("secondary-a");
     screen.input("izmir");
     screen.press("enter");
     assert_eq!(screen.selected_cell(), Some((0, CITY)), "it starts over at the end");
     screen.press("shift-enter");
     assert_eq!(screen.selected_cell(), Some((2, CITY)));
-    screen.press("cmd-a");
+    screen.press("secondary-a");
     screen.input("nowhere");
     screen.press("enter");
     screen.wait_for("Not in the loaded rows");
@@ -777,15 +777,15 @@ async fn gives_many_cells_one_value_and_finds_rows(cx: &mut TestAppContext) {
     screen.act(|window, cx| window.right_click(cell(1, CITY), cx));
     screen.pick("Edit 3 values");
     screen.wait_for("3 rows");
-    screen.press("cmd-a");
+    screen.press("secondary-a");
     screen.input("Bonn");
     screen.press("enter");
     screen.wait_for("3 changes, not saved");
     // One step gave it to all of them, so one step takes it back.
-    screen.press("cmd-z");
+    screen.press("secondary-z");
     assert!(!screen.has_changes());
-    screen.press("cmd-shift-z");
-    screen.press("cmd-s");
+    screen.press("secondary-shift-z");
+    screen.press("secondary-s");
     screen.wait_for("Run change");
     screen.click("confirm-change");
     screen.wait_for("Saved 3 changes");
@@ -812,7 +812,7 @@ async fn shows_a_row_as_a_form(cx: &mut TestAppContext) {
     screen.click("value-format");
     screen.click("value-apply");
     screen.wait_for("1 change, not saved");
-    screen.press("cmd-s");
+    screen.press("secondary-s");
     screen.wait_for("Run change");
     screen.click("confirm-change");
     screen.wait_for("Saved 1 change");
@@ -848,12 +848,12 @@ async fn hides_and_pins_columns(cx: &mut TestAppContext) {
     assert!(!shown.iter().any(|name| name.contains("city")), "{shown:?}");
     // What is typed goes into the column on screen, not the one that used to be there.
     screen.double_click(cell(0, 1));
-    screen.press("cmd-a");
+    screen.press("secondary-a");
     screen.input("changed");
     screen.press("enter");
     screen.act(|window, cx| window.right_click(("col-header", 1_usize), cx));
     screen.pick("Pin to the left");
-    screen.press("cmd-s");
+    screen.press("secondary-s");
     screen.wait_for("Run change");
     screen.click("confirm-change");
     screen.wait_for("Saved 1 change");
@@ -915,7 +915,7 @@ async fn a_few_keys_change_a_value(cx: &mut TestAppContext) {
     screen.press("backspace");
     screen.wait_for("mood does not accept NULL.");
     screen.click(cell(1, BORN));
-    screen.press("cmd-s");
+    screen.press("secondary-s");
     screen.wait_for("Run change");
     screen.click("confirm-change");
     screen.wait_for("Saved 1 change");
@@ -955,21 +955,21 @@ fn choose_dates(screen: &mut Screen) {
     screen.pick_day("2020-02-15");
     assert!(!screen.has("date-null"), "this column needs a value");
     screen.click("date-time");
-    screen.press("cmd-a");
+    screen.press("secondary-a");
     screen.input("23:59:58");
     screen.press("enter");
     screen.wait_for("2020-02-15 23:59:58");
     // In the form of the row, where the column accepts NULL.
     screen.click(cell(0, DAY));
-    screen.press("cmd-shift-i");
+    screen.press("secondary-shift-i");
     screen.click(("row-value", DAY as usize));
     screen.click("date-null");
     screen.click(cell(1, DAY));
     screen.click(("row-value", DAY as usize));
     screen.pick_day("2020-02-20");
     assert!(!screen.has("date-chooser"));
-    screen.press("cmd-shift-i");
-    screen.press("cmd-s");
+    screen.press("secondary-shift-i");
+    screen.press("secondary-s");
     screen.wait_for("Run change");
     screen.click("confirm-change");
     screen.wait_for("Saved 2 changes");
@@ -978,7 +978,7 @@ fn choose_dates(screen: &mut Screen) {
     screen.click(("filter-column", 0_usize));
     screen.pick("day");
     screen.click(("filter-value", 0_usize));
-    screen.press("cmd-a");
+    screen.press("secondary-a");
     screen.input("2020-02-01");
     screen.pick_day("2020-02-20");
     screen.wait_for("1 row");
@@ -1053,8 +1053,8 @@ async fn the_filter_suggests_what_can_be_typed(cx: &mut TestAppContext) {
     screen.click("use-spelling");
     screen.wait_for("Oslo");
     assert!(!screen.has("use-spelling"));
-    screen.press("cmd-f");
-    screen.press("cmd-a");
+    screen.press("secondary-f");
+    screen.press("secondary-a");
     screen.input("city = 'oslo'");
     screen.press("enter");
     screen.wait_for("No rows with 'oslo'. ");
@@ -1062,8 +1062,8 @@ async fn the_filter_suggests_what_can_be_typed(cx: &mut TestAppContext) {
     screen.wait_for("Oslo");
 
     // AND is offered after a space, and Enter runs the filter all the same.
-    screen.press("cmd-f");
-    screen.press("cmd-a");
+    screen.press("secondary-f");
+    screen.press("secondary-a");
     screen.input("id = 2");
     screen.press("space");
     screen.wait_for("OR");
@@ -1115,10 +1115,10 @@ async fn one_edit_changes_every_selected_row(cx: &mut TestAppContext) {
     screen.wait_for("3 rows");
     screen.press("enter");
     screen.wait_for("3 changes, not saved");
-    screen.press("cmd-z");
+    screen.press("secondary-z");
     assert!(!screen.has_changes(), "one step takes all of it back");
-    screen.press("cmd-shift-z");
-    screen.press("cmd-s");
+    screen.press("secondary-shift-z");
+    screen.press("secondary-s");
     screen.wait_for("Run change");
     screen.click("confirm-change");
     screen.wait_for("Saved 3 changes");
@@ -1134,17 +1134,17 @@ async fn one_edit_changes_every_selected_row(cx: &mut TestAppContext) {
     screen.press("backspace");
     screen.wait_for("2 cells were left out.");
     screen.wait_for("2 changes, not saved");
-    screen.press("cmd-z");
+    screen.press("secondary-z");
 
     // A copied block fills one of the same size, and one value fills all of it.
     screen.click(cell(2, CITY));
     screen.press("shift-right");
     screen.press("shift-down");
     screen.act(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string("Rom\tx\nPisa\ty\n".into())));
-    screen.press("cmd-v");
+    screen.press("secondary-v");
     screen.wait_for("Pisa");
     screen.act(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string("a\nb\nc\n".into())));
-    screen.press("cmd-v");
+    screen.press("secondary-v");
     screen.wait_for("Nothing was pasted.");
 
     // With the mouse, from one cell to another.
@@ -1174,7 +1174,7 @@ async fn one_edit_changes_every_selected_row(cx: &mut TestAppContext) {
     screen.input("new");
     screen.wait_for("2 rows");
     screen.press("enter");
-    screen.press("cmd-s");
+    screen.press("secondary-s");
     screen.wait_for("Run change");
     screen.click("confirm-change");
     screen.wait_for("Saved 4 changes");
