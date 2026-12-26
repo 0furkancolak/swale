@@ -105,5 +105,6 @@ async fn sqlite_binds_values() {
     let values = [("text", Some(INJECTION)), ("nothing", None), ("least", Some("7"))];
     let statement = "select n, :text, :nothing is null from a where n > :least";
     assert_eq!(first_row(&server, statement, &values).await, row(&["20", INJECTION, "1"]));
-    std::fs::remove_file(file).unwrap();
+    // Windows keeps a file that is still open.
+    _ = std::fs::remove_file(file);
 }

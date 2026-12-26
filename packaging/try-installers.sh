@@ -48,7 +48,8 @@ case "$(uname)" in
             local found
             xwininfo -root -tree
             found=$(xdotool search --onlyvisible --class swale | head -1)
-            import -window "$found" -alpha off "$1"
+            import -window "$found" "$1"
+            mogrify -alpha off "$1"
         }
         sudo apt-get update -qq
         sudo apt-get install -y -qq xvfb imagemagick x11-utils xdotool "./dist/swale_${version}_amd64.deb" > /dev/null

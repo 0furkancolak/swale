@@ -131,12 +131,23 @@ fn copy_database(source: &Path, target: &Path) -> Result<()> {
 pub fn start_over(path: &Path) -> Result<()> {
     ensure!(holds(path), "This is not a practice database");
     let path = fs::canonicalize(path)?;
+    // Windows does not replace a file that is open, and the window still has it open.
+    if cfg!(windows) {
+        return empty_in_place(&path).with_context(|| format!("Could not empty {}", path.display()));
+    }
     let empty = new_file("Starting over")?;
     // An old journal would bring rows back.
     for companion in companions(&path) {
         fs::remove_file(companion)?;
     }
     fs::rename(&empty, &path).with_context(|| format!("Could not empty {}", path.display()))
+}
+
+/// The way of <https://www.sqlite.org/c3ref/c_dbconfig_defensive.html#sqlitedbconfigresetdatabase>.
+fn empty_in_place(path: &Path) -> Result<()> {
+    let database = rusqlite::Connection::open(path)?;
+    database.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_RESET_DATABASE, true)?;
+    Ok(database.execute_batch("VACUUM")?)
 }
 
 /// Moves the file to where the person can still get it back.
@@ -155,4 +166,23 @@ fn companions(path: &Path) -> impl Iterator<Item = PathBuf> {
         PathBuf::from(name)
     });
     names.filter(|name| name.exists())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_open_file_can_be_emptied() {
+        let path = std::env::temp_dir().join(format!("swale-emptied-{}.db", std::process::id()));
+        fill_with_shop(&path).unwrap();
+        let open = rusqlite::Connection::open(&path).unwrap();
+        let tables =
+            || -> i64 { open.query_row("select count(*) from sqlite_schema", [], |row| row.get(0)).unwrap() };
+        assert!(tables() > 0);
+        empty_in_place(&path).unwrap();
+        assert_eq!(tables(), 0);
+        drop(open);
+        fs::remove_file(path).unwrap();
+    }
 }

@@ -169,5 +169,6 @@ fn a_client_sees_what_was_allowed_and_changes_nothing() {
 
     let orders: i64 = database.query_row("select count(*) from orders", [], |row| row.get(0)).unwrap();
     assert_eq!(orders, 0);
-    fs::remove_dir_all(folder).unwrap();
+    // Windows keeps a file that is still open.
+    _ = fs::remove_dir_all(folder);
 }

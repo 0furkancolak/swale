@@ -179,7 +179,8 @@ async fn tabs_run_statements_and_come_back_at_the_next_start(cx: &mut TestAppCon
     let second = Shown::new(&folder, cx);
     wait_until(cx, "the tabs of the last start", |cx| second.tab_count(cx) == 2);
     assert_eq!(second.text(cx), "select :id");
-    std::fs::remove_dir_all(folder).unwrap();
+    // Windows keeps a file that is still open.
+    _ = std::fs::remove_dir_all(folder);
 }
 
 #[gpui_kit::test]
@@ -200,7 +201,8 @@ async fn the_search_stands_at_the_top_in_full_screen(cx: &mut TestAppContext) {
     shown.act(cx, |window, _| window.toggle_fullscreen());
     let (search, connection) = tops(cx);
     assert!(search < px(12.) && search < connection, "the search is at {search:?}");
-    std::fs::remove_dir_all(folder).unwrap();
+    // Windows keeps a file that is still open.
+    _ = std::fs::remove_dir_all(folder);
 }
 
 #[gpui_kit::test]
@@ -228,7 +230,8 @@ async fn a_statement_that_changes_data_waits_for_its_review(cx: &mut TestAppCont
     let file = rusqlite::Connection::open(folder.join("shop.db")).unwrap();
     let count: i64 = file.query_row("SELECT count(*) FROM orders", [], |row| row.get(0)).unwrap();
     assert_eq!(count, 2);
-    std::fs::remove_dir_all(folder).unwrap();
+    // Windows keeps a file that is still open.
+    _ = std::fs::remove_dir_all(folder);
 }
 
 fn write_session(folder: &std::path::Path, connection_id: &str, tabs: SavedTabs) {
@@ -275,7 +278,8 @@ async fn a_start_brings_back_what_is_still_there_and_runs_nothing(cx: &mut TestA
             workbench.current_table().and_then(|table| table.read(cx).loaded_rows(cx)) == Some(1)
         })
     });
-    std::fs::remove_dir_all(folder).unwrap();
+    // Windows keeps a file that is still open.
+    _ = std::fs::remove_dir_all(folder);
 }
 
 #[gpui_kit::test]
@@ -295,7 +299,8 @@ async fn a_table_opens_with_a_filter_that_does_not_work_any_more(cx: &mut TestAp
             workbench.current_table().and_then(|table| table.read(cx).loaded_rows(cx)) == Some(2)
         })
     });
-    std::fs::remove_dir_all(folder).unwrap();
+    // Windows keeps a file that is still open.
+    _ = std::fs::remove_dir_all(folder);
 }
 
 #[gpui_kit::test]
@@ -319,7 +324,8 @@ async fn a_reference_opens_its_row_in_the_tab_of_the_table(cx: &mut TestAppConte
         });
         assert_eq!(shown.tab_count(cx), before + 1);
     }
-    std::fs::remove_dir_all(folder).unwrap();
+    // Windows keeps a file that is still open.
+    _ = std::fs::remove_dir_all(folder);
 }
 
 #[gpui_kit::test]
@@ -354,7 +360,8 @@ async fn tabs_stay_when_the_connection_fails(cx: &mut TestAppContext) {
     let content = std::fs::read_to_string(folder.join("session.json")).unwrap();
     assert!(!content.contains("unlock"), "{content}");
     assert!(!Place::new(connection, "shop".into()).may_write());
-    std::fs::remove_dir_all(folder).unwrap();
+    // Windows keeps a file that is still open.
+    _ = std::fs::remove_dir_all(folder);
 }
 
 #[gpui_kit::test]
@@ -386,7 +393,8 @@ async fn earlier_queries_can_be_opened_again(cx: &mut TestAppContext) {
     assert_eq!(shown.text(cx), "select 12345");
     shown.press("secondary-,", cx);
     shown.act(cx, |window, cx| assert!(window.has_active_dialog(cx), "the settings"));
-    std::fs::remove_dir_all(folder).unwrap();
+    // Windows keeps a file that is still open.
+    _ = std::fs::remove_dir_all(folder);
 }
 
 #[gpui_kit::test]
@@ -419,7 +427,8 @@ async fn the_buttons_run_one_statement_or_all_and_a_pinned_answer_stays(cx: &mut
     });
     assert_eq!(shown.text(cx), "select 'saved'");
     assert_eq!(shown.answer_count(cx), 0, "opening runs nothing");
-    std::fs::remove_dir_all(folder).unwrap();
+    // Windows keeps a file that is still open.
+    _ = std::fs::remove_dir_all(folder);
 }
 
 #[gpui_kit::test]
@@ -449,7 +458,8 @@ async fn many_tabs_scroll_and_leave_the_buttons_in_the_window(cx: &mut TestAppCo
         window.render_frame(cx);
         assert!(crosses(window)[0].bounds().left() > px(0.), "the wheel does not move the tabs");
     });
-    std::fs::remove_dir_all(folder).unwrap();
+    // Windows keeps a file that is still open.
+    _ = std::fs::remove_dir_all(folder);
 }
 
 #[gpui_kit::test]
