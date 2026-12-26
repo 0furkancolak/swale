@@ -212,7 +212,8 @@ async fn a_pasted_path_opens_a_sqlite_file(cx: &mut TestAppContext) {
             workspace.browser().is_some_and(|browser| browser.read(cx).loaded_rows(cx) == Some(1))
         })
     });
-    std::fs::remove_dir_all(folder).unwrap();
+    // Windows keeps a file that is still open.
+    _ = std::fs::remove_dir_all(folder);
 }
 
 #[gpui_kit::test]
@@ -236,7 +237,8 @@ async fn opens_a_saved_connection_and_a_table(cx: &mut TestAppContext) {
     let (window, workspace) = open_window(store, cx);
     click_tree_row(window, "numbers", cx);
     wait_until(cx, "the first page", |cx| loaded_rows(&workspace, cx) == Some(PAGE_ROWS));
-    std::fs::remove_dir_all(folder).unwrap();
+    // Windows keeps a file that is still open.
+    _ = std::fs::remove_dir_all(folder);
 }
 
 #[gpui_kit::test]
@@ -320,7 +322,8 @@ async fn opens_a_second_database_and_the_structure_of_a_table(cx: &mut TestAppCo
     wait_until(cx, "the rows after trying again", |cx| {
         loaded_rows(&workspace, cx) == Some(1) && !is_on_screen(window, "retry", cx)
     });
-    std::fs::remove_dir_all(folder).unwrap();
+    // Windows keeps a file that is still open.
+    _ = std::fs::remove_dir_all(folder);
 }
 
 #[gpui_kit::test]
@@ -377,7 +380,8 @@ async fn the_keyboard_reaches_the_tree_and_the_page(cx: &mut TestAppContext) {
     assert!(is_on_screen(window, "examine-again", cx));
     press("secondary-shift-o", cx);
     assert!(is_on_screen(window, "overview", cx));
-    std::fs::remove_dir_all(folder).unwrap();
+    // Windows keeps a file that is still open.
+    _ = std::fs::remove_dir_all(folder);
 }
 
 #[gpui_kit::test]
@@ -423,7 +427,8 @@ async fn an_unsaved_change_is_not_lost_without_asking(cx: &mut TestAppContext) {
     assert!(!is_on_screen(window, "add-connection", cx), "the connection closed without asking");
     in_window(window, cx, |window, cx| window.click("ok", cx));
     assert!(is_on_screen(window, "add-connection", cx));
-    std::fs::remove_dir_all(folder).unwrap();
+    // Windows keeps a file that is still open.
+    _ = std::fs::remove_dir_all(folder);
 }
 
 /// Keeps one from an earlier run, because dropping a database makes the server write everything to disk first.
@@ -460,5 +465,6 @@ async fn a_database_on_this_mac_fills_the_form_and_a_tunnel_stays_unmarked(cx: &
     }
     assert_eq!(saved()[0].name, "shop-postgres-1");
     assert_eq!(saved()[0].url, "postgres://postgres@localhost:42432");
-    std::fs::remove_dir_all(folder).unwrap();
+    // Windows keeps a file that is still open.
+    _ = std::fs::remove_dir_all(folder);
 }

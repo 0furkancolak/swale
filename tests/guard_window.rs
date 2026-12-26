@@ -237,5 +237,6 @@ async fn nothing_but_a_deliberate_press_gives_an_approval_and_it_counts_once(cx:
     // Opening it again starts locked.
     assert!(!Place::new(production.connection.clone(), String::new()).may_write());
 
-    fs::remove_dir_all(folder).unwrap();
+    // Windows keeps a file that is still open.
+    _ = fs::remove_dir_all(folder);
 }

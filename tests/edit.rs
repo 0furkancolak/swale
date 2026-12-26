@@ -666,7 +666,8 @@ async fn sqlite_types_round_trip() {
         }
         keys_round_trip(&Editor::open(&url, &table).await, name, first, second).await;
     }
-    std::fs::remove_dir_all(folder).unwrap();
+    // Windows keeps a file that is still open.
+    _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]
@@ -765,7 +766,8 @@ async fn sqlite_saves_all_or_nothing() {
         let Access::ReadOnly(why) = editor.access_of(name).await else { panic!("{name} can be edited") };
         assert!(why.contains(reason), "{why}");
     }
-    std::fs::remove_dir_all(folder).unwrap();
+    // Windows keeps a file that is still open.
+    _ = std::fs::remove_dir_all(folder);
 }
 
 #[tokio::test]

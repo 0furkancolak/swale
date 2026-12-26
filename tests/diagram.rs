@@ -281,6 +281,7 @@ async fn sqlite_builds_what_was_designed() -> Result<()> {
     let count = read_database(&server).await?.design.tables.len();
     let failed = server.run_and_change(Approval::for_test(&server, &[text], None), 1).await;
     assert!(failed.is_err() && read_database(&server).await?.design.tables.len() == count);
-    std::fs::remove_dir_all(folder)?;
+    // Windows keeps a file that is still open.
+    _ = std::fs::remove_dir_all(folder);
     Ok(())
 }

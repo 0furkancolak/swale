@@ -80,5 +80,6 @@ async fn a_proposal_waits_for_the_review(cx: &mut TestAppContext) {
     let database = rusqlite::Connection::open(&file).unwrap();
     let rows: i64 = database.query_row("select count(*) from orders", [], |row| row.get(0)).unwrap();
     assert_eq!(rows, 0);
-    fs::remove_dir_all(folder).unwrap();
+    // Windows keeps a file that is still open.
+    _ = fs::remove_dir_all(folder);
 }

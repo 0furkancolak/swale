@@ -143,7 +143,8 @@ async fn practice_files_are_told_apart_and_change_only_after_a_review(cx: &mut T
     }
 
     use_the_window(&folder, cx);
-    fs::remove_dir_all(folder).unwrap();
+    // Windows keeps a file that is still open.
+    _ = fs::remove_dir_all(folder);
 }
 
 /// Makes a shop, changes it, copies it and empties it, all by clicks and keys.

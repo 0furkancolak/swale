@@ -240,6 +240,7 @@ async fn describes_sqlite() -> Result<()> {
     assert_eq!(links(&server, "both").await?, ["main.people: p -> id", "main.pairs: m -> y, n -> x"]);
     assert!(quoted.statement.contains("CREATE INDEX by_a"), "{}", quoted.statement);
     assert!(describe(&server, "named").await?.statement.starts_with("CREATE VIEW named"));
-    std::fs::remove_dir_all(folder)?;
+    // Windows keeps a file that is still open.
+    _ = std::fs::remove_dir_all(folder);
     Ok(())
 }

@@ -116,7 +116,8 @@ fn a_database_becomes_a_design_and_the_design_a_database(cx: &mut TestAppContext
     changes_the_database_after_the_review(window, &file, cx);
 
     draws_two_hundred_tables(&folder, cx);
-    fs::remove_dir_all(folder).unwrap();
+    // Windows keeps a file that is still open.
+    _ = fs::remove_dir_all(folder);
 }
 
 fn moves_a_table(window: WindowHandle<Root>, screen: &Entity<DiagramScreen>, cx: &mut TestAppContext) {
