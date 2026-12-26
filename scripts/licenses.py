@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prints the licences of everything that Swale.app contains: each text once, with the crates it covers."""
+"""Prints the licences of everything that the app contains: each text once, with the crates it covers."""
 import json
 import re
 import subprocess

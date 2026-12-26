@@ -5,7 +5,9 @@
 	<key>CFBundleIdentifier</key>
 	<string>com.nafru.swale</string>
 	<key>CFBundleName</key>
-	<string>Swale</string>
+	<string>Nafru Swale</string>
+	<key>CFBundleDisplayName</key>
+	<string>Nafru Swale Database Management</string>
 	<key>CFBundleExecutable</key>
 	<string>swale</string>
 	<key>CFBundleIconFile</key>
