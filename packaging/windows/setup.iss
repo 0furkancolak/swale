@@ -6,7 +6,7 @@
 [Setup]
 ; Never change it: Windows finds the installed app by it.
 AppId={{451298EF-DD77-4CBD-BBA1-9E7706785EA6}
-AppName=Nafru Swale
+AppName=Swale
 AppVersion={#Version}
 AppPublisher=Nafru
 AppPublisherURL=https://swale.nafru.com/en/
@@ -14,7 +14,7 @@ AppSupportURL=https://github.com/0furkancolak/swale/issues
 SourceDir=..\..
 OutputDir=dist
 OutputBaseFilename={#Folder}-setup
-DefaultDirName={autopf}\Nafru Swale
+DefaultDirName={autopf}\Swale
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -35,7 +35,7 @@ Name: "tr"; MessagesFile: "compiler:Languages\Turkish.isl"
 Source: "dist\{#Folder}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Nafru Swale"; Filename: "{app}\swale.exe"
+Name: "{autoprograms}\Swale"; Filename: "{app}\swale.exe"
 
 [Run]
-Filename: "{app}\swale.exe"; Description: "{cm:LaunchProgram,Nafru Swale}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\swale.exe"; Description: "{cm:LaunchProgram,Swale}"; Flags: nowait postinstall skipifsilent

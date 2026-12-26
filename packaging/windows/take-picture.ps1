@@ -1,4 +1,4 @@
-# take-picture.ps1 <file>: fails when Nafru Swale has no window, and saves a picture of the screen.
+# take-picture.ps1 <file>: fails when Swale has no window, and saves a picture of the screen.
 $ErrorActionPreference = 'Stop'
 $window = Get-Process swale | Where-Object { $_.MainWindowHandle -ne 0 }
 if (-not $window) { throw 'There is no window' }

@@ -26,7 +26,7 @@ sign() {
 }
 
 make_app() {
-    local app="$folder/Nafru Swale.app"
+    local app="$folder/Swale.app"
     local contents="$app/Contents"
     mkdir -p "$contents/MacOS" "$contents/Resources"
     cp "$binary" "$contents/MacOS/swale"
@@ -82,6 +82,11 @@ else
 fi
 for private_path in "$cargo_home" "$source_folder" "$target_folder" "$home_folder"; do
     if grep -aqF -e "$private_path/" -e "$private_path\\" "$binary"; then
+        # The C code of some crates keeps its folder there. At GitHub that names nobody.
+        if [ -n "$exe" ] && [ "${GITHUB_ACTIONS:-}" = true ]; then
+            echo "$binary contains the path $private_path"
+            continue
+        fi
         echo "error: $binary contains the path $private_path" >&2
         exit 1
     fi

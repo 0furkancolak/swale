@@ -71,7 +71,7 @@ impl Tool {
                 projects_in(&version.join("projects"), |project| vec![project.join(".idea/dataSources.xml")])
             }),
             Self::PgAdmin if cfg!(windows) => vec![settings.join("pgAdmin/pgadmin4.db")],
-            Self::PgAdmin => vec![home.join(place_of(Tool::PgAdmin)).join("pgadmin4.db")],
+            Self::PgAdmin => vec![home.join(".pgadmin/pgadmin4.db")],
         };
         candidates.into_iter().filter(|file| file.is_file()).collect()
     }
@@ -312,7 +312,6 @@ mod tests {
         Found { name, group: String::new(), scheme, host, port, user, database }
     }
 
-    /// A home folder with one file in it.
     /// Where `Tool::files` looks for it on this system.
     fn place_of(tool: Tool) -> &'static str {
         match tool {
@@ -328,6 +327,7 @@ mod tests {
         }
     }
 
+    /// A home folder with one file in it.
     fn home_with(name: &str, file: &str, content: &str) -> PathBuf {
         let home = env::temp_dir().join(format!("swale-import-{name}-{}", std::process::id()));
         let file = home.join(file);

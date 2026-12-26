@@ -33,8 +33,8 @@ case "$(uname)" in
         volume=$(mktemp -d)
         hdiutil attach -quiet -nobrowse -readonly -mountpoint "$volume" "dist/swale-$version-universal-apple-darwin.dmg"
         test "$(readlink "$volume/Applications")" = /Applications
-        program="$volume/Nafru Swale.app/Contents/MacOS/swale"
-        codesign --verify --strict "$volume/Nafru Swale.app"
+        program="$volume/Swale.app/Contents/MacOS/swale"
+        codesign --verify --strict "$volume/Swale.app"
         # The runner is an Apple silicon Mac, and Rosetta runs the half for Intel there.
         for processor in arm64 x86_64; do
             arch "-$processor" "$program" --version | grep -F "$version"
@@ -43,9 +43,15 @@ case "$(uname)" in
         hdiutil detach -quiet "$volume"
         ;;
     Linux)
-        take_picture() { import -window root "$1"; }
+        # Not of the whole screen: X11 leaves out windows with another colour depth, which this one has.
+        take_picture() {
+            local found
+            xwininfo -root -tree
+            found=$(xdotool search --onlyvisible --class swale | head -1)
+            import -window "$found" -alpha off "$1"
+        }
         sudo apt-get update -qq
-        sudo apt-get install -y -qq xvfb imagemagick "./dist/swale_${version}_amd64.deb" > /dev/null
+        sudo apt-get install -y -qq xvfb imagemagick x11-utils xdotool "./dist/swale_${version}_amd64.deb" > /dev/null
         /usr/bin/swale --version | grep -F "$version"
         Xvfb :99 -screen 0 1280x800x24 &
         screen=$!
@@ -62,13 +68,13 @@ case "$(uname)" in
         ;;
     *)
         take_picture() { powershell -NoProfile -File packaging/windows/take-picture.ps1 "$1"; }
-        installed="$(cygpath "$LOCALAPPDATA")/Programs/Nafru Swale"
+        installed="$(cygpath "$LOCALAPPDATA")/Programs/Swale"
         # Twice, because the second time is an update.
         for _ in 1 2; do
             MSYS2_ARG_CONV_EXCL='*' "dist/swale-$version-x86_64-pc-windows-msvc-setup.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
         done
         "$installed/swale.exe" --version | grep -F "$version"
-        test -e "$(cygpath "$APPDATA")/Microsoft/Windows/Start Menu/Programs/Nafru Swale.lnk"
+        test -e "$(cygpath "$APPDATA")/Microsoft/Windows/Start Menu/Programs/Swale.lnk"
         try_window dist/window-windows.png "$installed/swale.exe"
         MSYS2_ARG_CONV_EXCL='*' "$installed/unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
         # The uninstaller goes on in a copy of itself after it returns.
@@ -79,4 +85,4 @@ case "$(uname)" in
         test ! -e "$installed/swale.exe"
         ;;
 esac
-echo "installed, opened and removed Nafru Swale $version"
+echo "installed, opened and removed Swale $version"
