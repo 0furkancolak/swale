@@ -65,7 +65,16 @@ jobs:
       - run: sha256sum -- * > SHA256SUMS.txt && mv SHA256SUMS.txt SHA256SUMS
       # A draft is visible only to the owner of the repository. The Mac packages in it have no signature
       # of Apple yet, so they are signed, approved and replaced before it is published.
-      - run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Nafru Swale ${GITHUB_REF_NAME#v}" --generate-notes -- *
+      # The .zip is for Scoop only, so the notes leave it out.
+      - run: |
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Nafru Swale ${GITHUB_REF_NAME#v}" \
+            --generate-notes --notes "$NOTES" -- *
         env:
+          NOTES: |
+            - Mac (Apple silicon and Intel): the `.dmg`, or `brew install --cask 0furkancolak/tap/swale`
+            - Windows: the `-setup.exe`, or Scoop
+            - Debian and Ubuntu: the `.deb`. Other Linux distributions: the `.tar.gz`
+
+            Nobody has used it by hand on Windows or Linux yet.
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

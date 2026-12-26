@@ -31,6 +31,8 @@ fn main() -> anyhow::Result<()> {
             // A Linux desktop finds the name and the icon in the menu entry called like this.
             app_id: Some("swale".into()),
             titlebar: Some(TitlebarOptions {
+                // Not drawn in the window. The task bar and the window list show it.
+                title: Some("Swale".into()),
                 // Centres the window buttons in the 44 px bar, in line with the mark.
                 traffic_light_position: Some(point(px(14.), px(14.))),
                 ..TitleBar::title_bar_options()

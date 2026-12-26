@@ -16,7 +16,9 @@ fn a_secret_of_any_length_is_kept_replaced_and_deleted() {
     {
         let saved = std::process::Command::new("cmdkey").arg("/list").output().unwrap();
         let saved = String::from_utf8_lossy(&saved.stdout).into_owned();
-        assert_eq!(saved.lines().filter(|line| line.contains(&name)).count(), 1, "{saved}");
+        // Each entry has a line for its target and one for its user.
+        let targets = saved.lines().filter(|line| line.contains("Target:") && line.contains(&name));
+        assert_eq!(targets.count(), 1, "{saved}");
     }
     secrets::delete_item(&name).unwrap();
     assert!(secrets::read_item(&name).unwrap().is_none());

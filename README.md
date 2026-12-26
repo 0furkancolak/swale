@@ -21,7 +21,7 @@ every change before it runs, and can take many of them back for seven days.
 - **SSH tunnels.** Through the `ssh` of your computer, so `~/.ssh/config`, the agent and ProxyCommand keep working.
 - **Claude, if you like.** With your own API key it writes, explains or fixes a query. It never sees rows, and nothing it writes runs by itself. A local MCP server offers the structure to other clients, off by default.
 
-Passwords stay in the system keychain and are never written to a file. [docs/SAFETY.md](docs/SAFETY.md) has all the rules, and what Nafru Swale cannot protect against.
+Passwords stay in the keychain of the system and are never written to a file: Keychain on a Mac, Credential Manager on Windows, Secret Service on Linux. [docs/SAFETY.md](docs/SAFETY.md) has all the rules, and what Nafru Swale cannot protect against.
 
 ## Databases
 
@@ -59,7 +59,7 @@ notarized by Apple. The Windows file is not signed, so Windows warns when it is 
 | Mac, Apple silicon | Used by hand on macOS 27. The window also opens on macOS 15 at GitHub |
 | Mac, Intel | The window opens under Rosetta on macOS 15. Never tried on a real Intel Mac |
 | Windows, 64 bit | On Windows Server 2022 at GitHub the installer runs, the window opens and the tests pass |
-| Linux, 64 bit | On Ubuntu 22.04 at GitHub the `.deb` installs, the window opens on X11 and the tests pass |
+| Linux, 64 bit | On Ubuntu 22.04 at GitHub the `.deb` installs, the window opens on X11 and Wayland, and the tests pass |
 
 **Nobody has used it by hand on Windows or Linux yet.** The Mac app is built for macOS 11 and newer, but nothing older than
 macOS 15 was tried. [docs/WINDOWS.md](docs/WINDOWS.md) and [docs/LINUX.md](docs/LINUX.md) say what is different there and what is

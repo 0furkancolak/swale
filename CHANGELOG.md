@@ -4,7 +4,7 @@
 
 - The licence is now Apache-2.0. Earlier versions stay under MIT.
 - One Mac app for Apple silicon and Intel. After installation it is called "Swale.app". An older "Nafru Swale Database Management.app" stays beside it and can be removed. Connections, passwords and settings stay where they are.
-- First packages for Windows (setup program and `.zip`) and Linux (`.deb` and `.tar.gz`). Nobody has used them by hand yet.
+- First installers for Windows (setup program) and Linux (`.deb`, and `.tar.gz` for other distributions). Nobody has used them by hand yet.
 - On Linux, Nafru Swale keeps its files in `~/.local/share/swale` and moves files to the trash of the desktop.
 - Moving a file to the trash also works on a Mac older than macOS 15.
 - The program for Windows has an icon.

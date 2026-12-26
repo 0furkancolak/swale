@@ -43,27 +43,41 @@ case "$(uname)" in
         hdiutil detach -quiet "$volume"
         ;;
     Linux)
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq xvfb imagemagick xdotool sway grim "./dist/swale_${version}_amd64.deb" > /dev/null
+        /usr/bin/swale --version | grep -F "$version"
+        # An empty window has one colour.
+        check_picture() {
+            local colours
+            colours=$(identify -format %k "$1")
+            echo "$1 has $colours colours"
+            test "$colours" -gt 100
+        }
+
         # Not of the whole screen: X11 leaves out windows with another colour depth, which this one has.
         take_picture() {
-            local found
-            xwininfo -root -tree
-            found=$(xdotool search --onlyvisible --class swale | head -1)
-            import -window "$found" "$1"
-            mogrify -alpha off "$1"
+            import -window "$(xdotool search --onlyvisible --class swale | head -1)" "$1"
         }
-        sudo apt-get update -qq
-        sudo apt-get install -y -qq xvfb imagemagick x11-utils xdotool "./dist/swale_${version}_amd64.deb" > /dev/null
-        /usr/bin/swale --version | grep -F "$version"
         Xvfb :99 -screen 0 1280x800x24 &
         screen=$!
         sleep 2
-        DISPLAY=:99
-        export DISPLAY
-        try_window dist/window-linux.png /usr/bin/swale
+        # OpenGL, because the Vulkan of Mesa 23.2 draws nothing in Xvfb, not even its own vkcube.
+        DISPLAY=:99 VK_ICD_FILENAMES=/nowhere try_window dist/window-linux-x11.png /usr/bin/swale
         kill "$screen"
-        colours=$(identify -format %k dist/window-linux.png)
-        echo "$colours colours"
-        test "$colours" -gt 20
+        check_picture dist/window-linux-x11.png
+
+        XDG_RUNTIME_DIR=$(mktemp -d)
+        export XDG_RUNTIME_DIR
+        printf 'xwayland disable\noutput HEADLESS-1 resolution 1280x800\n' > "$XDG_RUNTIME_DIR/sway.conf"
+        WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_RENDERER=pixman \
+            sway -c "$XDG_RUNTIME_DIR/sway.conf" 2> /dev/null &
+        screen=$!
+        sleep 4
+        export WAYLAND_DISPLAY=wayland-1
+        take_picture() { grim "$1"; }
+        try_window dist/window-linux-wayland.png /usr/bin/swale
+        kill "$screen"
+        check_picture dist/window-linux-wayland.png
         sudo apt-get remove -y -qq swale > /dev/null
         test ! -e /usr/bin/swale
         ;;

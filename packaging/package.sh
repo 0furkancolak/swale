@@ -106,8 +106,8 @@ cp brand/logo/app-icon.svg "$folder/brand/logo/"
 if [ "$(uname)" = Darwin ]; then
     sign "$folder/swale"
     make_app
-    ditto -c -k --keepParent "$folder" "$folder.zip"
 elif [ -n "$exe" ]; then
+    # Scoop downloads this one. People get the setup program.
     (cd dist && 7z a -bso0 "$(basename "$folder").zip" "$(basename "$folder")")
 else
     cp packaging/linux/swale.desktop "$folder/"

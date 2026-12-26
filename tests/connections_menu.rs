@@ -90,8 +90,12 @@ async fn the_menu_of_the_connections_saves_what_the_person_allows(cx: &mut TestA
     };
     choose("iCloud Keychain…", cx);
     wait_until(cx, "the copy", |cx| {
-        click(window, ("in-icloud", 0_usize), cx);
-        store().load().unwrap()[0].is_in_icloud
+        let is_saved = || store().load().unwrap()[0].is_in_icloud;
+        // Another click on a switch that is on asks whether to turn it off, and that question stays in the way.
+        if !is_saved() {
+            click(window, ("in-icloud", 0_usize), cx);
+        }
+        is_saved()
     });
     assert_eq!(cloud::list().unwrap().len(), 1);
     in_window(window, cx, |window, cx| window.press("escape", cx));
