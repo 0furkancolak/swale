@@ -1,9 +1,10 @@
 //! Practice databases, with the real files and the real window: `cargo test --features driver --test practice`
 #![cfg(feature = "driver")]
 
+#[cfg(unix)]
+use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::{
     fs,
-    os::unix::fs::{PermissionsExt as _, symlink},
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant},
@@ -76,6 +77,7 @@ async fn practice_files_are_told_apart_and_change_only_after_a_review(cx: &mut T
     let made = practice::create("Tries/1", Contents::Nothing).unwrap();
     let file = practice::path_of(&made.url).unwrap();
     assert_eq!(file.file_name().unwrap(), "Tries_1.db");
+    #[cfg(unix)]
     assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
     assert_eq!(made.environment_label(), "Practice");
     let server = open(&file, &runtime);
@@ -118,6 +120,7 @@ async fn practice_files_are_told_apart_and_change_only_after_a_review(cx: &mut T
     fs::copy(&file, &elsewhere).unwrap();
     let practice_folder = file.parent().unwrap().to_owned();
     let link = practice_folder.join("link.db");
+    #[cfg(unix)]
     symlink(&elsewhere, &link).unwrap();
     let twin = practice_folder.join("twin.db");
     fs::hard_link(&elsewhere, &twin).unwrap();
@@ -130,11 +133,14 @@ async fn practice_files_are_told_apart_and_change_only_after_a_review(cx: &mut T
     assert_eq!(count(&elsewhere, "select count(*) from notes"), 1);
 
     // A folder that is itself a link counts for nothing.
-    let real_folder = folder.join("other folder");
-    fs::rename(&practice_folder, &real_folder).unwrap();
-    symlink(&real_folder, &practice_folder).unwrap();
-    assert!(!practice::holds(&file));
-    fs::remove_file(&practice_folder).unwrap();
+    #[cfg(unix)]
+    {
+        let real_folder = folder.join("other folder");
+        fs::rename(&practice_folder, &real_folder).unwrap();
+        symlink(&real_folder, &practice_folder).unwrap();
+        assert!(!practice::holds(&file));
+        fs::remove_file(&practice_folder).unwrap();
+    }
 
     use_the_window(&folder, cx);
     fs::remove_dir_all(folder).unwrap();

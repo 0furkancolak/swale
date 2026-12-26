@@ -5,9 +5,14 @@ use gpui_kit::{component::TitleBar, *};
 use swale::{assets::SwaleAssets, connections::ConnectionStore, view::Workspace};
 
 fn main() -> anyhow::Result<()> {
-    // An AI client started this and talks to it, so there is no window.
-    if std::env::args().nth(1).as_deref() == Some("mcp") {
-        return swale::mcp::serve();
+    match std::env::args().nth(1).as_deref() {
+        // An AI client started this and talks to it, so there is no window.
+        Some("mcp") => return swale::mcp::serve(),
+        Some("--version") => {
+            println!("swale {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        _ => {}
     }
     let store = ConnectionStore::open_default()?;
     let runtime = swale::runtime::build()?;
@@ -23,6 +28,8 @@ fn main() -> anyhow::Result<()> {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(760.), px(420.))),
+            // A Linux desktop finds the name and the icon in the menu entry called like this.
+            app_id: Some("swale".into()),
             titlebar: Some(TitlebarOptions {
                 // Centres the window buttons in the 44 px bar, in line with the mark.
                 traffic_light_position: Some(point(px(14.), px(14.))),

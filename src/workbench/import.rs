@@ -34,8 +34,8 @@ pub struct Found {
 }
 
 impl Tool {
-    /// shortcut: the files of TablePlus are read on a Mac only, upgrade when someone shows the ones of Windows.
-    pub const ALL: &[Self] = if cfg!(windows) {
+    /// shortcut: the files of TablePlus are read on a Mac only, upgrade when someone shows the ones of Windows and Linux.
+    pub const ALL: &[Self] = if cfg!(not(target_os = "macos")) {
         &[Self::DBeaver, Self::DataGrip, Self::PgAdmin]
     } else {
         &[Self::DBeaver, Self::TablePlus, Self::DataGrip, Self::PgAdmin]
@@ -55,7 +55,11 @@ impl Tool {
         let settings = settings_of_programs(home);
         let candidates = match self {
             Self::DBeaver => {
-                let data = if cfg!(windows) { settings } else { home.join("Library") };
+                let data = if cfg!(windows) {
+                    settings
+                } else {
+                    home.join(if cfg!(target_os = "macos") { "Library" } else { ".local/share" })
+                };
                 projects_in(&data.join("DBeaverData/workspace6"), |project| {
                     vec![project.join(".dbeaver/data-sources.json")]
                 })

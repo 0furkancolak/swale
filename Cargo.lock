@@ -8699,7 +8699,7 @@ dependencies = [
 
 [[package]]
 name = "swale"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "age",
  "anthropic",
@@ -8707,6 +8707,7 @@ dependencies = [
  "bson",
  "bytes",
  "core-foundation",
+ "embed-resource",
  "flate2",
  "futures-util",
  "gpui-kit",

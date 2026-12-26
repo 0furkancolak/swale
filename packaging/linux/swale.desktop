@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Nafru Swale
+GenericName=Database Management
+Comment=Every database, in one calm window
+Comment[tr]=Bütün veritabanları tek bir sakin pencerede
+Exec=swale
+TryExec=swale
+Icon=swale
+Terminal=false
+Categories=Development;Database;
+Keywords=sql;database;postgresql;mysql;sqlite;redis;mongodb;
+StartupWMClass=swale

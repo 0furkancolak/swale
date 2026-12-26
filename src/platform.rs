@@ -1,4 +1,4 @@
-//! What macOS and Windows do differently. The rest of Swale asks here. Only `ssh`, `discovery`, `secrets` and
+//! What macOS, Windows and Linux do differently. The rest of Swale asks here. Only `ssh`, `discovery`, `secrets` and
 //! `cloud` also name a system, for what nobody else needs.
 //!
 //! On Unix, files and folders are open to this user only because they are made so. Windows has no such mode: there
@@ -11,19 +11,37 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const THIS_COMPUTER: &str = if cfg!(windows) { "this PC" } else { "this Mac" };
+pub const THIS_COMPUTER: &str = if cfg!(windows) {
+    "this PC"
+} else if cfg!(target_os = "macos") {
+    "this Mac"
+} else {
+    "this computer"
+};
 pub const SECRET_STORE: &str = if cfg!(windows) { "Windows Credential Manager" } else { "system keychain" };
 pub const TRASH: &str = if cfg!(windows) { "Recycle Bin" } else { "Trash" };
 
 /// Where Swale keeps its files.
 pub fn data_folder(home: &Path) -> PathBuf {
-    // Not `Roaming`, which Windows can copy to a server of the company.
-    home.join(if cfg!(windows) { r"AppData\Local\Swale" } else { "Library/Application Support/Swale" })
+    home.join(if cfg!(windows) {
+        // Not `Roaming`, which Windows can copy to a server of the company.
+        r"AppData\Local\Swale"
+    } else if cfg!(target_os = "macos") {
+        "Library/Application Support/Swale"
+    } else {
+        ".local/share/swale"
+    })
 }
 
 /// Where other programs of this user keep their files.
 pub fn settings_of_programs(home: &Path) -> PathBuf {
-    home.join(if cfg!(windows) { r"AppData\Roaming" } else { "Library/Application Support" })
+    home.join(if cfg!(windows) {
+        r"AppData\Roaming"
+    } else if cfg!(target_os = "macos") {
+        "Library/Application Support"
+    } else {
+        ".config"
+    })
 }
 
 /// Opens files that only this user can read when it makes them.
@@ -96,18 +114,18 @@ pub fn read_from_start(file: &File, content: &mut [u8]) -> io::Result<()> {
 }
 
 /// Moves files to where the person can get them back.
-/// shortcut: uses a program that macOS has since version 15, upgrade when an older one has to work.
 pub fn move_to_trash(files: &[PathBuf]) -> anyhow::Result<()> {
-    #[cfg(unix)]
-    {
-        let moved = std::process::Command::new("/usr/bin/trash").args(files).output();
-        let is_moved = moved.is_ok_and(|output| output.status.success());
-        anyhow::ensure!(is_moved, "The file could not be moved to the {TRASH}");
-    }
-    #[cfg(windows)]
-    trash::delete_all(files)
-        .map_err(|error| anyhow::anyhow!("The file could not be moved to the {TRASH}: {error}"))?;
-    Ok(())
+    #[cfg_attr(not(target_os = "macos"), expect(unused_mut))]
+    let mut context = trash::TrashContext::default();
+    // The other way asks the Finder, and then macOS asks the person whether Swale may control it.
+    #[cfg(target_os = "macos")]
+    trash::macos::TrashContextExtMacos::set_delete_method(
+        &mut context,
+        trash::macos::DeleteMethod::NsFileManager,
+    );
+    context
+        .delete_all(files)
+        .map_err(|error| anyhow::anyhow!("The file could not be moved to the {TRASH}: {error}"))
 }
 
 /// How many bytes this user can still write to the disk of the folder.

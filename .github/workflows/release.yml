@@ -1,0 +1,72 @@
+name: Release
+# Runs for a version tag, or by hand to try the packages.
+on:
+  push:
+    tags: ["v*"]
+    branches: [feat/packages]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-22.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check that the tag is the version in Cargo.toml
+        if: github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+      - run: rustup toolchain install
+      - if: runner.os == 'macOS'
+        run: rustup target add x86_64-apple-darwin
+      - if: runner.os == 'Linux'
+        run: >
+          sudo apt-get update && sudo apt-get install --yes --no-install-recommends
+          pkg-config libssl-dev libfontconfig-dev libfreetype-dev libwayland-dev
+          libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
+      - run: packaging/package.sh
+      - run: packaging/installers.sh
+      - run: packaging/try-installers.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window-${{ matrix.os }}
+          path: dist/window-*.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.os }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+            dist/*.dmg
+            dist/*-setup.exe
+            dist/*.deb
+          if-no-files-found: error
+  draft:
+    if: github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          merge-multiple: true
+      - run: sha256sum -- * > SHA256SUMS.txt && mv SHA256SUMS.txt SHA256SUMS
+      # A draft is visible only to the owner of the repository. The Mac packages in it have no signature
+      # of Apple yet, so they are signed, approved and replaced before it is published.
+      - run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Nafru Swale ${GITHUB_REF_NAME#v}" --generate-notes -- *
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

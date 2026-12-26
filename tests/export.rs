@@ -121,7 +121,7 @@ fn excel_gets_numbers_only_where_it_keeps_them() {
     export_result(&result, Target { path: &path, format: Format::Excel }).unwrap();
 
     let unzip = |option: &str, name: &[&str]| {
-        let output = std::process::Command::new("/usr/bin/unzip").arg(option).arg(&path).args(name).output();
+        let output = std::process::Command::new("unzip").arg(option).arg(&path).args(name).output();
         let output = output.unwrap();
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
         String::from_utf8(output.stdout).unwrap()

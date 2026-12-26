@@ -2,8 +2,9 @@
 //! `SWALE_TEST_POSTGRES`, `SWALE_TEST_MYSQL`. The tests make and drop tables of their own that begin with `undo_`.
 #![cfg(feature = "driver")]
 
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt as _;
 use std::{
-    os::unix::fs::PermissionsExt as _,
     path::{Path, PathBuf},
     process::Command,
     sync::{
@@ -567,6 +568,7 @@ fn borrow_tools(folder: &Path) {
         );
         let file = tools.join(name);
         std::fs::write(&file, script).unwrap();
+        #[cfg(unix)]
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     let path = format!("{}:{}", tools.display(), std::env::var("PATH").unwrap());

@@ -78,17 +78,25 @@ Measured on macOS 27 with builds without a signing identity:
 
 - macOS gives an item only to the program that saved it. Another program makes macOS ask the person.
 - Without an Apple Developer ID, each build is another program. After an update macOS asks again, and people get used to pressing Allow. A Developer ID ends that.
-- `scripts/bundle.sh` has to sign with `--options runtime`. Without the hardened runtime, any program of the same person can start Swale with its own library inside (`DYLD_INSERT_LIBRARIES`) and read the passwords without a question. `cargo run` builds have no such protection.
+- `scripts/bundle.sh` and `packaging/package.sh` have to sign with `--options runtime`. Without the hardened runtime, any program of the same person can start Swale with its own library inside (`DYLD_INSERT_LIBRARIES`) and read the passwords without a question. `cargo run` builds have no such protection.
 - The data protection keychain, `ThisDeviceOnly` items and items behind Touch ID all need an entitlement, and so an Apple Developer ID. The login keychain that is used now accepts these settings and forgets them. `scripts/bundle.sh` signs with a Developer ID when it gets the identity, the team and the profile.
 
 ## Windows
 
-Swale has been compiled for Windows and never started there. This is what follows from how it is written:
+Nobody has used Swale by hand on Windows yet. Its tests run there, also one that saves, replaces and deletes made-up secrets in the Credential Manager.
 
 - The keychain is the Windows Credential Manager. It gives an item to **every program of the same person**, without a question. macOS asks. So a harmful program on Windows needs less to reach a saved password.
 - One item holds 2,560 bytes. A longer secret is split over several items, never written to a file. New parts are written before the old ones go, so a crash keeps the old secret.
 - Items are saved for this computer only (`Local`), so Windows does not copy them to other computers of a company.
 - There is no iCloud Keychain, and nothing about it is shown. The encrypted backup file works the same.
+
+## Linux
+
+Nobody has used Swale by hand on Linux yet. Its tests run there, also one that saves, replaces and deletes made-up secrets with GNOME Keyring.
+
+- The keychain is the Secret Service of the desktop, such as GNOME Keyring or KWallet. While it is unlocked, it gives an item to **every program of the same person** on that desktop.
+- Without a Secret Service nothing is saved. Swale says so, and never writes the secret to a file instead.
+- There is no iCloud Keychain, and nothing about it is shown.
 
 ## MCP
 

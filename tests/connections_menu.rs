@@ -1,5 +1,6 @@
 //! What the menu beside "Add connection" saves: `cargo test --features driver --test connections_menu`
-#![cfg(feature = "driver")]
+// iCloud Keychain is only there on a Mac.
+#![cfg(all(feature = "driver", target_os = "macos"))]
 
 use std::{fs, time::Duration};
 

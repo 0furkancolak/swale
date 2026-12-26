@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds "Nafru Swale Database Management.app" in the cargo target folder, signed for this Mac only.
+# Builds "Nafru Swale.app" in the cargo target folder, signed for this Mac only. packaging/ makes the published ones.
 # With SWALE_SIGN_IDENTITY alone it is signed for every Mac, without iCloud Keychain. With all three it may use that too:
 #   SWALE_SIGN_IDENTITY  such as "Developer ID Application: Name (TEAMID)", see `security find-identity -v`
 #   SWALE_TEAM_ID        the ten characters of the Apple team
@@ -27,13 +27,12 @@ version=$(plutil -extract packages.0.version raw - <<<"$metadata")
 cargo build --release --locked --features "${SWALE_FEATURES:-}"
 
 # The Finder shows CFBundleDisplayName only while the file has the same name.
-app="$target_folder/Nafru Swale Database Management.app"
+app="$target_folder/Nafru Swale.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$target_folder/release/swale" "$app/Contents/MacOS/swale"
 cp brand/logo/Swale.icns "$app/Contents/Resources/Swale.icns"
-cp LICENSE "$app/Contents/Resources/"
-python3 scripts/licenses.py >"$app/Contents/Resources/Licenses.txt"
+cp LICENSE THIRD_PARTY_LICENSES.txt "$app/Contents/Resources/"
 cp scripts/Info.plist "$app/Contents/Info.plist"
 plutil -insert CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
 plutil -insert CFBundleVersion -string "$version" "$app/Contents/Info.plist"

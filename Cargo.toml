@@ -1,10 +1,10 @@
 [package]
 name = "swale"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 publish = false
 description = "Nafru Swale Database Management: every database, in one calm window"
-license = "MIT"
+license = "Apache-2.0"
 repository = "https://github.com/0furkancolak/swale"
 
 [[test]]
@@ -47,6 +47,7 @@ tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt-
 tokio-native-tls = "0.3"
 tokio-postgres = "0.7"
 tokio-util = { version = "0.7", features = ["compat", "rt"] }
+trash = "5"
 url = "2"
 zeroize = "1"
 
@@ -59,16 +60,20 @@ core-foundation = "0.10"
 # `keyring` cannot reach iCloud Keychain.
 security-framework = { version = "3.7", features = ["OSX_10_15"] }
 
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+# Which program listens on which port.
+listeners = "0.6"
+
 [target.'cfg(windows)'.dependencies]
 # `keyring` cannot say that a password stays on this computer.
 keyring-core = "1.1"
-# Which program listens on which port.
-listeners = "0.6"
-trash = "5"
 # How many names a file has.
 winapi-util = "0.1.11"
 # How much of the disk is free, and whether another Swale still runs.
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
 
 [features]
 # Scripted input and screenshots of the running app, debug builds only.

@@ -1,40 +1,33 @@
 # Swale on Windows
 
-**Nobody has started Swale on Windows yet.** The code was written on a Mac and checked there with `cargo check`. This page separates what was seen from what was only written.
+**Nobody has used Swale by hand on Windows yet.** This page separates what was seen on GitHub's Windows Server 2022 machine from what was only written.
 
 ## What is proven, and what is not
 
-| What | Where | Result |
-|---|---|---|
-| The library and the program compile for Windows (`cargo check --target x86_64-pc-windows-gnu`, debug, mingw-w64 14) | On a Mac, 26 December 2026 | Passes without warnings |
-| The same code compiles for the Mac, with all tests | On a Mac, 26 December 2026 | Passes without warnings |
-| The parts of a long secret, with a store in memory (`secrets::parts`) | - | Compiled, not run yet |
-| Linking `swale.exe` | - | Never done |
-| A release build, `scripts/bundle.ps1`, the installer, signing | - | Never done |
-| The tests on Windows | - | Never compiled and never run |
-| Anything on a real Windows: the window, Credential Manager, tunnels, named pipes, the Recycle Bin, the assistant | - | Never run |
-
-`cargo check` proves that the types fit and that the calls to Windows exist. It says nothing about what they do. The check uses the GNU toolchain, while the build below uses the one of Microsoft, which nobody has tried.
-
-To repeat the check: `scripts/check-windows.sh`.
+| What | Result |
+|---|---|
+| The program builds with the toolchain of Microsoft and needs no Visual C++ runtime | Yes |
+| The tests | Pass, without those that need a database server, Unix or iCloud Keychain |
+| Credential Manager: saving, replacing and deleting a short secret and one of 8,000 bytes, with nothing left behind | Works |
+| The installer: installing, installing again as an update, the entry in the Start menu, removing | Works |
+| The window opens and is drawn, with a graphics driver in software | Works |
+| Clicking and typing in the real window, tunnels, named pipes, the Recycle Bin, the assistant, Windows 10 and 11 | Never tried |
 
 ## Building on a Windows computer
 
 1. Windows 10 or 11, 64 bit.
-2. Visual Studio Build Tools with "Desktop development with C++" and a Windows SDK. Installing them means accepting Microsoft's licence, so a person has to do it. The SDK also brings `fxc.exe`, which compiles the shaders of gpui. When it is not found, `GPUI_FXC_PATH` names it.
+2. Visual Studio Build Tools with "Desktop development with C++" and a Windows SDK. The SDK also brings `fxc.exe`, which compiles the shaders of gpui. When it is not found, `GPUI_FXC_PATH` names it.
 3. Rust from <https://rustup.rs>, for `x86_64-pc-windows-msvc`. `rust-toolchain.toml` picks the version.
 4. `cargo run` starts the app. `SWALE_DATA_DIR` gives it another folder, so real connections stay untouched.
 
-A release build cannot be made on a Mac: `fxc.exe` runs on Windows only, and gpui stops the build without it. A debug build from a Mac gets empty shaders and could not draw a window.
+A release build cannot be made on a Mac: `fxc.exe` runs on Windows only, and gpui stops the build without it. `scripts/check-windows.sh` checks on a Mac that the code compiles.
 
 ## The installer
 
-`scripts/bundle.ps1` builds, signs and packs with [Inno Setup 6](https://jrsoftware.org/isinfo.php) and `scripts/Swale.iss`. `iscc` and `signtool` have to be in `PATH`. It installs for one user under `%LOCALAPPDATA%\Programs\Swale` and needs no administrator.
+`packaging/package.sh` builds, and `packaging/installers.sh` packs with [Inno Setup 6](https://jrsoftware.org/isinfo.php) and `packaging/windows/setup.iss`. Both run in Git Bash, and `.github/workflows/release.yml` runs them at GitHub. The installer works for one user under `%LOCALAPPDATA%\Programs\Nafru Swale` and needs no administrator.
 
-- **Signing** needs a code signing certificate that a person buys and proves their identity for. `SWALE_SIGN_THUMBPRINT` names it. Without it nothing is signed, and SmartScreen warns whoever opens a downloaded installer. A new certificate can still give that warning for a while.
-- Removing Swale leaves the data folder and the saved passwords where they are.
-
-A build on GitHub (`windows-latest`) would do the same without a Windows computer, and could run the tests. It needs the code on GitHub, so it is only a possibility here.
+- **It is not signed.** That needs a code signing certificate that a person buys and proves their identity for. SmartScreen warns whoever opens the downloaded file.
+- Removing the app leaves the data folder and the saved passwords where they are.
 
 ## What is different from the Mac
 
@@ -68,7 +61,7 @@ Swale does not notice any of these yet.
 ## To try first on a real computer
 
 1. The window opens, its three buttons on the right work, and the row on top moves it, also without a tab.
-2. Save a password, a client key longer than 2,560 bytes and a shorter one again. Look into the Credential Manager: nothing is left of the long one.
+2. Save a password and a client key in the form for a connection.
 3. An SSH tunnel. Swale waits for the text of `LocalCommand=echo ready`. The source of OpenSSH for Windows runs it with `system()`, but nobody has seen it. When the text does not come, opening a tunnel fails after 60 seconds.
 4. End Swale in the Task Manager with an open tunnel: does `ssh.exe` stay? On a crash it can, as on a Mac.
 5. `swale mcp` from Claude Code and Codex. A release build has no console, but the client gives it pipes. PowerShell may swallow the `--` of the setup line; `cmd` does not.
@@ -80,6 +73,5 @@ Swale does not notice any of these yet.
 ## Missing
 
 - Backup and restore, and undo of a dropped schema or database and of a dropped table in PostgreSQL. They need the engine's own tools, and Swale types their password into a terminal that it cannot make on Windows yet (`transfer/prompted_windows.rs`). The page says so, and such a drop gets the two warnings.
-- An icon for `swale.exe`. Windows shows its own.
 - Windows on ARM. Nothing was tried.
-- The tests in `tests/practice.rs`, `tests/secrets.rs` and `tests/connections_menu.rs` use Unix file modes and links or iCloud Keychain, so they do not compile on Windows. The ones inside `src/` do not have that.
+- The parts of the tests about Unix file modes and links, and `tests/connections_menu.rs`, which is about iCloud Keychain.

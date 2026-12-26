@@ -84,7 +84,8 @@ impl Reach {
     pub fn label(self) -> &'static str {
         match self {
             Self::ClaudeProgram if cfg!(windows) => "Claude on this PC",
-            Self::ClaudeProgram => "Claude on this Mac",
+            Self::ClaudeProgram if cfg!(target_os = "macos") => "Claude on this Mac",
+            Self::ClaudeProgram => "Claude on this computer",
             Self::ApiKey => "API key",
         }
     }
@@ -130,6 +131,8 @@ impl Reach {
 
 const NO_PROGRAM: &str = if cfg!(windows) {
     "Claude Code was not found on this PC. Install it or choose its claude.exe in the settings."
+} else if cfg!(not(target_os = "macos")) {
+    "Claude Code was not found on this computer. Install it or choose its file in the settings."
 } else {
     "Claude Code was not found on this Mac. Install it or choose its file in the settings."
 };

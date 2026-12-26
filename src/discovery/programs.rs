@@ -1,8 +1,12 @@
-//! The programs of this Mac that listen on a port.
+//! The programs of this computer that listen on a port.
 
 use std::collections::{BTreeMap, BTreeSet};
+#[cfg(any(target_os = "macos", test))]
+use std::net::IpAddr;
+#[cfg(target_os = "macos")]
+use std::process::Command;
 #[cfg(unix)]
-use std::{fs, net::IpAddr, path::Path, process::Command};
+use std::{fs, path::Path};
 
 use super::{Found, port_for_driver};
 use crate::products::Product;
@@ -24,7 +28,7 @@ const TUNNELS: [&str; 9] = [
 const CONTAINER_ENGINES: [&str; 6] = ["OrbStack", "com.docker", "docker", "limactl", "gvproxy", "vpnkit"];
 /// PostgreSQL leaves a file here for every port it listens on.
 #[cfg(unix)]
-const POSTGRES_SOCKETS: &str = "/tmp";
+const POSTGRES_SOCKETS: &str = if cfg!(target_os = "macos") { "/tmp" } else { "/var/run/postgresql" };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Listener {
@@ -34,7 +38,9 @@ pub struct Listener {
 }
 
 /// Empty when the list cannot be read. This blocks.
-#[cfg(windows)]
+/// shortcut: Linux names only the programs of this user, so a database with a user of its own is left out, except
+/// PostgreSQL. Upgrade when someone misses one.
+#[cfg(not(target_os = "macos"))]
 pub fn listening() -> Vec<Listener> {
     let list = listeners::get_all().unwrap_or_default().into_iter();
     // One that also answers other computers answers this one too.
@@ -53,11 +59,26 @@ pub fn listening() -> Vec<Listener> {
             port: listener.socket.port(),
         }
     });
-    named.collect()
+    #[cfg_attr(windows, expect(unused_mut))]
+    let mut listeners: Vec<Listener> = named.collect();
+    #[cfg(unix)]
+    add_postgres(&mut listeners);
+    listeners
+}
+
+/// A PostgreSQL of the distribution runs as a user of its own, and only its sockets tell of it.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn add_postgres(listeners: &mut Vec<Listener>) {
+    for port in ports_of_postgres_sockets(Path::new(POSTGRES_SOCKETS)) {
+        if !listeners.iter().any(|listener| listener.port == port) {
+            // The number of its process is not known, and two servers may not count as one.
+            listeners.push(Listener { program: "postgres".to_owned(), process: u32::from(port), port });
+        }
+    }
 }
 
 /// Empty when the list cannot be read. This blocks.
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
 pub fn listening() -> Vec<Listener> {
     // Unlike lsof it also names the programs of other users, such as a PostgreSQL with a user of its own.
     let list = Command::new("/usr/sbin/netstat").args(["-anv", "-p", "tcp"]).output();
@@ -74,7 +95,7 @@ pub fn listening() -> Vec<Listener> {
 }
 
 /// Only what listens on an address of this Mac for itself.
-#[cfg(unix)]
+#[cfg(any(target_os = "macos", test))]
 pub(super) fn read_list(list: &str) -> Vec<Listener> {
     let listeners = list.lines().filter_map(|line| {
         let fields: Vec<&str> = line.split_whitespace().collect();
@@ -99,7 +120,7 @@ pub(super) fn read_list(list: &str) -> Vec<Listener> {
     listeners.collect()
 }
 
-#[cfg(unix)]
+#[cfg(any(target_os = "macos", test))]
 fn process_number(part: &str) -> Option<u32> {
     part.rsplit_once(':')?.1.parse().ok()
 }
@@ -138,7 +159,7 @@ fn begins_with(program: &str, names: &[&str]) -> bool {
     names.iter().any(|name| program.starts_with(name))
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
 fn passes_on(program: &str) -> bool {
     begins_with(program, &TUNNELS) || begins_with(program, &CONTAINER_ENGINES)
 }

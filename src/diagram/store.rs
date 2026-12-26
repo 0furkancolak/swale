@@ -141,17 +141,7 @@ impl SavedDesign {
 
     /// Into the trash, where it can be taken out again.
     pub fn move_to_trash(&self) -> Result<()> {
-        if cfg!(windows) {
-            return platform::move_to_trash(std::slice::from_ref(&self.file));
-        }
-        let home = std::env::home_dir().context("The home folder is unknown")?;
-        let trash = home.join(".Trash");
-        let named =
-            |number: usize| trash.join(format!("{} {number}", self.name())).with_added_extension(EXTENSION);
-        let first = trash.join(self.name()).with_added_extension(EXTENSION);
-        let mut free = std::iter::once(first).chain((2..).map(named)).filter(|file| !file.exists());
-        let target = free.next().context("The trash is full")?;
-        fs::rename(&self.file, target).with_context(|| format!("Could not move {} to the trash", self.name()))
+        platform::move_to_trash(std::slice::from_ref(&self.file))
     }
 
     /// Names its places next to those of databases.

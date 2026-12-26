@@ -1,6 +1,8 @@
 //! Looks for secrets where they must not be, and for files that others could read.
 
-use std::{fs, os::unix::fs::PermissionsExt as _, path::PathBuf};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt as _;
+use std::{fs, path::PathBuf};
 
 use swale::{
     connections::{ClientAccess, Connection, ConnectionStore, Environment},
@@ -16,6 +18,7 @@ fn new_folder(name: &str) -> PathBuf {
     folder
 }
 
+#[cfg(unix)]
 fn mode(path: &std::path::Path) -> u32 {
     fs::metadata(path).unwrap().permissions().mode() & 0o777
 }
@@ -60,6 +63,7 @@ fn files_belong_to_this_user_and_hold_no_password() {
     let safe = Connection::new("Shop".into(), "postgres://ayse@db.example/shop".into());
     store.save(std::slice::from_ref(&safe)).unwrap();
     let file = folder.join("connections.json");
+    #[cfg(unix)]
     assert_eq!((mode(&folder), mode(&file)), (0o700, 0o600));
 
     for url in ["postgres://ayse:hunter2@db.example/shop", "postgres://db.example/shop?password=hunter2"] {
@@ -84,12 +88,14 @@ fn an_older_file_loads_and_gets_protected() {
         {"id": "2", "name": "Shop prod", "url": "postgres://ayse@db.example/shop"},
         {"id": "3", "name": "Mine", "url": "postgres://ayse@localhost/shop"}]"#;
     fs::write(&file, content).unwrap();
+    #[cfg(unix)]
     fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
     let loaded = ConnectionStore::in_folder(folder.clone()).load().unwrap();
     let environments: Vec<_> = loaded.iter().map(|connection| connection.environment).collect();
     assert_eq!(environments, [None, Some(Environment::Production), Some(Environment::Development)]);
     assert!(loaded.iter().all(|connection| connection.client_access == ClientAccess::Nothing));
     assert!(loaded.iter().all(|connection| !connection.allows_plain_password));
+    #[cfg(unix)]
     assert_eq!((mode(&folder), mode(&file)), (0o700, 0o600));
     fs::remove_dir_all(folder).unwrap();
 }
