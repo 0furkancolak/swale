@@ -119,7 +119,7 @@ pub const SHORTCUTS: &[ShortcutGroup] = &[
         shortcuts: shortcuts!["Find" => Search, "Find and replace" => Replace, "Undo" => Undo, "Redo" => Redo],
     },
     ShortcutGroup {
-        title: "Nafru Swale",
+        title: "Swale",
         context: None,
         shortcuts: shortcuts![
             "Ask the assistant" => AskAssistant,
@@ -174,16 +174,16 @@ fn in_front_window(cx: &mut App, act: fn(&mut Window, &mut App)) {
 
 fn menus() -> [Menu; 7] {
     [
-        Menu::new("Nafru Swale").items([
+        Menu::new("Swale").items([
             MenuItem::action("Settings…", OpenSettings),
             MenuItem::separator(),
             MenuItem::os_submenu("Services", SystemMenuType::Services),
             MenuItem::separator(),
-            MenuItem::action("Hide Nafru Swale", HideSwale),
+            MenuItem::action("Hide Swale", HideSwale),
             MenuItem::action("Hide Others", HideOthers),
             MenuItem::action("Show All", ShowAll),
             MenuItem::separator(),
-            MenuItem::action("Quit Nafru Swale", Quit),
+            MenuItem::action("Quit Swale", Quit),
         ]),
         Menu::new("File").items([
             MenuItem::action("New Query", NewQuery),

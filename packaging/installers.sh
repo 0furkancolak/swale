@@ -11,9 +11,9 @@ summary=$(sed -n 's/^description = "\(.*\)"/\1/p' Cargo.toml | head -1)
 make_disk_image() {
     local folder="dist/swale-$version-universal-apple-darwin" content
     content=$(mktemp -d)
-    ditto "$folder/Nafru Swale.app" "$content/Nafru Swale.app"
+    ditto "$folder/Swale.app" "$content/Swale.app"
     ln -s /Applications "$content/Applications"
-    hdiutil create -quiet -ov -volname "Nafru Swale $version" -srcfolder "$content" -fs HFS+ -format UDZO "$folder.dmg"
+    hdiutil create -quiet -ov -volname "Swale $version" -srcfolder "$content" -fs HFS+ -format UDZO "$folder.dmg"
     rm -r "$content"
     if [ -n "${SIGN_IDENTITY:-}" ]; then
         codesign --force --timestamp --sign "$SIGN_IDENTITY" "$folder.dmg"

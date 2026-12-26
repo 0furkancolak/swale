@@ -24,7 +24,7 @@ A release build cannot be made on a Mac: `fxc.exe` runs on Windows only, and gpu
 
 ## The installer
 
-`packaging/package.sh` builds, and `packaging/installers.sh` packs with [Inno Setup 6](https://jrsoftware.org/isinfo.php) and `packaging/windows/setup.iss`. Both run in Git Bash, and `.github/workflows/release.yml` runs them at GitHub. The installer works for one user under `%LOCALAPPDATA%\Programs\Nafru Swale` and needs no administrator.
+`packaging/package.sh` builds, and `packaging/installers.sh` packs with [Inno Setup 6](https://jrsoftware.org/isinfo.php) and `packaging/windows/setup.iss`. Both run in Git Bash, and `.github/workflows/release.yml` runs them at GitHub. The installer works for one user under `%LOCALAPPDATA%\Programs\Swale` and needs no administrator.
 
 - **It is not signed.** That needs a code signing certificate that a person buys and proves their identity for. SmartScreen warns whoever opens the downloaded file.
 - Removing the app leaves the data folder and the saved passwords where they are.

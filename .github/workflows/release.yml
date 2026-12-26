@@ -35,12 +35,6 @@ jobs:
           libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
       - run: packaging/package.sh
       - run: packaging/installers.sh
-      - run: packaging/try-installers.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: window-${{ matrix.os }}
-          path: dist/window-*.png
       - uses: actions/upload-artifact@v4
         with:
           name: package-${{ matrix.os }}
@@ -51,6 +45,12 @@ jobs:
             dist/*-setup.exe
             dist/*.deb
           if-no-files-found: error
+      - run: packaging/try-installers.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window-${{ matrix.os }}
+          path: dist/window-*.png
   draft:
     if: github.ref_type == 'tag'
     needs: package
