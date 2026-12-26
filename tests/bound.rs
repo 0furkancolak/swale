@@ -95,7 +95,12 @@ async fn sqlite_binds_values() {
         .unwrap()
         .execute_batch("create table a (n integer); insert into a values (1), (20)")
         .unwrap();
-    let server = Server::connect(&format!("sqlite://{}", file.display()), None).await.unwrap();
+    let server = Server::connect(
+        &swale::connection_url::ConnectionUrl::of_file(&file).unwrap().to_url().unwrap(),
+        None,
+    )
+    .await
+    .unwrap();
     assert_eq!(server.engine(), Engine::Sqlite);
     let values = [("text", Some(INJECTION)), ("nothing", None), ("least", Some("7"))];
     let statement = "select n, :text, :nothing is null from a where n > :least";

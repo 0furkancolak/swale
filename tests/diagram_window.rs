@@ -79,7 +79,7 @@ fn canvas_of(screen: &Entity<DiagramScreen>, cx: &mut TestAppContext) -> Entity<
 
 fn open_file(file: &Path, sql: &str) -> Arc<Server> {
     rusqlite::Connection::open(file).unwrap().execute_batch(sql).unwrap();
-    let url = format!("sqlite://{}", file.display());
+    let url = swale::connection_url::ConnectionUrl::of_file(&file).unwrap().to_url().unwrap();
     let runtime = tokio::runtime::Runtime::new().unwrap();
     Arc::new(runtime.block_on(Server::connect(&url, None)).unwrap())
 }

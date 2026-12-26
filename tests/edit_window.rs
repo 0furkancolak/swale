@@ -78,6 +78,15 @@ impl Screen<'_> {
         self.act(|window, cx| window.press(key, cx));
     }
 
+    fn toggle_row_form(&mut self) {
+        if cfg!(target_os = "macos") {
+            self.press("secondary-shift-i");
+        } else {
+            // In a debug build elsewhere, the inspector of gpui takes these keys.
+            self.click("show-row-form");
+        }
+    }
+
     fn input(&mut self, text: &str) {
         self.act(|window, cx| window.input(text, cx));
     }
@@ -961,14 +970,14 @@ fn choose_dates(screen: &mut Screen) {
     screen.wait_for("2020-02-15 23:59:58");
     // In the form of the row, where the column accepts NULL.
     screen.click(cell(0, DAY));
-    screen.press("secondary-shift-i");
+    screen.toggle_row_form();
     screen.click(("row-value", DAY as usize));
     screen.click("date-null");
     screen.click(cell(1, DAY));
     screen.click(("row-value", DAY as usize));
     screen.pick_day("2020-02-20");
     assert!(!screen.has("date-chooser"));
-    screen.press("secondary-shift-i");
+    screen.toggle_row_form();
     screen.press("secondary-s");
     screen.wait_for("Run change");
     screen.click("confirm-change");

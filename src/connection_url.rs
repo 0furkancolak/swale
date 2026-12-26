@@ -168,10 +168,7 @@ impl ConnectionUrl {
     }
 
     fn file_url(&self) -> Result<String> {
-        let path = self.database.trim();
-        if !path.starts_with('/') {
-            bail!("Choose a file, or type its whole path");
-        }
+        let path = path_in_url(self.database.trim()).context("Choose a file, or type its whole path")?;
         let mut url = Url::parse(&format!("{}:///", Engine::Sqlite.scheme()))?;
         url.set_path(&path.replace('%', "%25"));
         Ok(url.into())
@@ -197,7 +194,8 @@ impl ConnectionUrl {
     /// Such as "shop on localhost".
     pub fn suggested_name(&self) -> String {
         if self.product.engine().is_file() {
-            return self.database.rsplit('/').next().unwrap_or_default().to_owned();
+            let name = Path::new(&self.database).file_name().unwrap_or_default();
+            return name.to_string_lossy().into_owned();
         }
         if self.database.is_empty() {
             self.host.clone()
@@ -205,6 +203,29 @@ impl ConnectionUrl {
             format!("{} on {}", self.database, self.host)
         }
     }
+}
+
+/// `C:\Users\me\shop.db` is `/C:/Users/me/shop.db` in a URL. None when it is not the whole path.
+///
+/// shortcut: a file on another computer needs a drive letter, upgrade when someone opens `\\server\share`.
+fn path_in_url(path: &str) -> Option<String> {
+    // How Windows itself writes a path that it looked up.
+    let path = path.strip_prefix(r"\\?\").unwrap_or(path);
+    if cfg!(windows) && begins_with_drive(path) {
+        return Some(format!("/{}", path.replace('\\', "/")));
+    }
+    path.starts_with('/').then(|| path.to_owned())
+}
+
+fn path_from_url(path: String) -> String {
+    match path.strip_prefix('/') {
+        Some(inside) if cfg!(windows) && begins_with_drive(inside) => inside.replace('/', r"\"),
+        _ => path,
+    }
+}
+
+fn begins_with_drive(path: &str) -> bool {
+    matches!(path.as_bytes(), [letter, b':', b'/' | b'\\', ..] if letter.is_ascii_alphabetic())
 }
 
 /// What a driver gets: the scheme of its engine, only the options it knows, and the password apart.
@@ -248,7 +269,11 @@ pub fn parse(text: &str) -> Option<PastedUrl> {
         host: url.host_str().unwrap_or_default().to_owned(),
         port: url.port(),
         user: percent_decode(url.username()),
-        database: percent_decode(database),
+        database: if product.engine().is_file() {
+            path_from_url(percent_decode(database))
+        } else {
+            percent_decode(database)
+        },
         requires_tls: finds_servers_in_dns || matches!(url.scheme(), "rediss" | "valkeys"),
         finds_servers_in_dns,
         ..ConnectionUrl::new(product)
@@ -512,6 +537,20 @@ mod tests {
             let pasted = parse(text).unwrap_or_else(|| panic!("{text} was not understood"));
             assert_eq!((pasted.url.product.label(), pasted.url.to_url().unwrap().as_str()), (product, url));
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_of_windows_keeps_its_path() {
+        for path in [r"C:\Users\me\my shop 100%#.db", r"\\?\C:\Users\me\my shop 100%#.db"] {
+            let url = ConnectionUrl::of_file(Path::new(path)).unwrap().to_url().unwrap();
+            assert_eq!(url, "sqlite:///C:/Users/me/my%20shop%20100%25%23.db");
+            let read = parse(&url).unwrap().url;
+            assert_eq!(read.database, r"C:\Users\me\my shop 100%#.db");
+            assert_eq!(read.suggested_name(), "my shop 100%#.db");
+        }
+        assert_eq!(parse(r"sqlite:///D:\shop.db").unwrap().url.database, r"D:\shop.db");
+        assert!(ConnectionUrl::of_file(Path::new("shop.db")).unwrap().to_url().is_err());
     }
 
     #[test]

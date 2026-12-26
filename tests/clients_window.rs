@@ -39,7 +39,10 @@ async fn a_proposal_waits_for_the_review(cx: &mut TestAppContext) {
     rusqlite::Connection::open(&file).unwrap().execute_batch("create table orders (id integer)").unwrap();
     let connection = Connection {
         environment: Some(Environment::Development),
-        ..Connection::new("Shop".into(), format!("sqlite://{}", file.display()))
+        ..Connection::new(
+            "Shop".into(),
+            swale::connection_url::ConnectionUrl::of_file(&file).unwrap().to_url().unwrap(),
+        )
     };
     let waiting = proposals::folder().unwrap();
     let statement = "insert into orders values (1)".to_owned();

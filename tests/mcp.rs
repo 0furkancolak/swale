@@ -67,7 +67,7 @@ fn save_connections(folder: &Path, access: &str) {
     let file = folder.join("shop.db");
     let connections = json!([
         // SQLite has no password, so the keychain has nothing under these names.
-        { "id": "mcp-test-shop", "name": "Shop", "url": format!("sqlite://{}", file.display()), "client_access": access },
+        { "id": "mcp-test-shop", "name": "Shop", "url": swale::connection_url::ConnectionUrl::of_file(&file).unwrap().to_url().unwrap(), "client_access": access },
         { "id": "mcp-test-hidden", "name": "Hidden payroll", "url": "postgres://boss@payroll.internal/pay" },
         { "id": "mcp-test-remote", "name": "pay on payroll.internal", "url": "postgres://boss@payroll.internal/pay",
           "client_access": "Structure" },

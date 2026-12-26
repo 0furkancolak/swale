@@ -239,7 +239,7 @@ impl ConnectForm {
                     if is_pasted {
                         self.show_url(window, cx);
                     }
-                } else if text.starts_with('/') && Path::new(text.trim()).is_file() {
+                } else if Path::new(text.trim()).is_absolute() && Path::new(text.trim()).is_file() {
                     self.fill_file(Path::new(text.trim()), window, cx);
                 }
                 cx.notify();

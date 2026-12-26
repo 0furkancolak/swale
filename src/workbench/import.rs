@@ -71,7 +71,7 @@ impl Tool {
                 projects_in(&version.join("projects"), |project| vec![project.join(".idea/dataSources.xml")])
             }),
             Self::PgAdmin if cfg!(windows) => vec![settings.join("pgAdmin/pgadmin4.db")],
-            Self::PgAdmin => vec![home.join(".pgadmin/pgadmin4.db")],
+            Self::PgAdmin => vec![home.join(place_of(Tool::PgAdmin)).join("pgadmin4.db")],
         };
         candidates.into_iter().filter(|file| file.is_file()).collect()
     }
@@ -313,6 +313,21 @@ mod tests {
     }
 
     /// A home folder with one file in it.
+    /// Where `Tool::files` looks for it on this system.
+    fn place_of(tool: Tool) -> &'static str {
+        match tool {
+            Tool::DBeaver if cfg!(windows) => "AppData/Roaming/DBeaverData",
+            Tool::DBeaver if cfg!(target_os = "macos") => "Library/DBeaverData",
+            Tool::DBeaver => ".local/share/DBeaverData",
+            Tool::DataGrip if cfg!(windows) => "AppData/Roaming/JetBrains",
+            Tool::DataGrip if cfg!(target_os = "macos") => "Library/Application Support/JetBrains",
+            Tool::DataGrip => ".config/JetBrains",
+            Tool::PgAdmin if cfg!(windows) => "AppData/Roaming/pgAdmin",
+            Tool::PgAdmin => ".pgadmin",
+            Tool::TablePlus => "Library/Application Support/com.tinyapp.TablePlus",
+        }
+    }
+
     fn home_with(name: &str, file: &str, content: &str) -> PathBuf {
         let home = env::temp_dir().join(format!("swale-import-{name}-{}", std::process::id()));
         let file = home.join(file);
@@ -337,7 +352,7 @@ mod tests {
             "oracle": {"provider": "oracle", "driver": "oracle_thin", "name": "Old", "configuration": {"host": "x"}}}}"#;
         let home = home_with(
             "dbeaver",
-            "Library/DBeaverData/workspace6/General/.dbeaver/data-sources.json",
+            &format!("{}/workspace6/General/.dbeaver/data-sources.json", place_of(Tool::DBeaver)),
             content,
         );
         let imported = import(Tool::DBeaver, &home);
@@ -351,6 +366,7 @@ mod tests {
         fs::remove_dir_all(home).unwrap();
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn reads_tableplus() {
         let content = r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><array>
@@ -359,8 +375,8 @@ mod tests {
               <key>DatabaseUser</key><string>root</string><key>DatabaseName</key><string>kasa</string></dict>
             <dict><key>ConnectionName</key><string>File</string><key>Driver</key><string>SQLite</string>
               <key>DatabasePath</key><string>/tmp/a b.db</string></dict></array></plist>"#;
-        let file = "Library/Application Support/com.tinyapp.TablePlus/Data/Connections.plist";
-        let home = home_with("tableplus", file, content);
+        let file = format!("{}/Data/Connections.plist", place_of(Tool::TablePlus));
+        let home = home_with("tableplus", &file, content);
         assert_eq!(
             import(Tool::TablePlus, &home),
             [
@@ -380,9 +396,9 @@ mod tests {
               <jdbc-url>jdbc:sqlserver://r.example:1433;databaseName=rapor;password=secret</jdbc-url></data-source>
             </component></project>"#;
         let local = r#"<project version="4"><component><data-source name="Ana" uuid="u1"><user-name>mehmet</user-name></data-source></component></project>"#;
-        let folder = "Library/Application Support/JetBrains/DataGrip2026.2/projects/default/.idea";
+        let folder = format!("{}/DataGrip2026.2/projects/default/.idea", place_of(Tool::DataGrip));
         let home = home_with("datagrip", &format!("{folder}/dataSources.xml"), content);
-        fs::write(home.join(folder).join("dataSources.local.xml"), local).unwrap();
+        fs::write(home.join(&folder).join("dataSources.local.xml"), local).unwrap();
         let imported = import(Tool::DataGrip, &home);
         let ana = found("Ana", "postgres", "a.example", Some(6432), "mehmet", "ana");
         assert_eq!(imported[0], Found { group: "Prod".into(), ..ana });
@@ -393,15 +409,17 @@ mod tests {
 
     #[test]
     fn reads_pgadmin_and_leaves_the_password_column_alone() {
-        let home = home_with("pgadmin", ".pgadmin/note", "");
-        let file = home.join(".pgadmin/pgadmin4.db");
-        let made = Command::new("/usr/bin/sqlite3").arg(&file).arg(
+        let home = home_with("pgadmin", &format!("{}/note", place_of(Tool::PgAdmin)), "");
+        let file = home.join(place_of(Tool::PgAdmin)).join("pgadmin4.db");
+        let database = rusqlite::Connection::open(file).unwrap();
+        let made = database.execute_batch(
             "create table servergroup (id integer, name text);
              create table server (servergroup_id integer, name text, host text, port integer, maintenance_db text, username text, password text);
              insert into servergroup values (1, 'Servers'), (2, 'Test');
              insert into server values (1, 'Yerel', 'localhost', 5432, 'postgres', 'ben', 'secret'), (2, 'Uzak', 'u.example', 5433, 'x', 'o', 'secret');",
-        ).status();
-        assert!(made.unwrap().success());
+        );
+        made.unwrap();
+        drop(database);
         let imported = import(Tool::PgAdmin, &home);
         assert_eq!(imported[0], found("Yerel", "postgres", "localhost", Some(5432), "ben", "postgres"));
         assert_eq!((imported[1].group.as_str(), imported.len()), ("Test", 2));

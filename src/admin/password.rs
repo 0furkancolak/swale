@@ -3,8 +3,6 @@
 //!
 //! The server cannot check the length of a password it never sees, so its own password rules do not apply.
 
-use std::{fs::File, io::Read as _};
-
 use anyhow::{Context as _, Result, ensure};
 use sha1::Sha1;
 use sha2::{Digest as _, Sha256};
@@ -50,8 +48,7 @@ pub fn generate() -> Result<String> {
 fn random_text(length: usize) -> Result<String> {
     const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789AZ";
     let mut bytes = vec![0; length];
-    let mut source = File::open("/dev/urandom").context("The system has no random numbers")?;
-    source.read_exact(&mut bytes).context("The system has no random numbers")?;
+    getrandom::fill(&mut bytes).context("The system has no random numbers")?;
     Ok(bytes.iter().map(|byte| char::from(LETTERS[usize::from(byte % 64)])).collect())
 }
 

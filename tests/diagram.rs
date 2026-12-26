@@ -268,7 +268,13 @@ async fn sqlite_builds_what_was_designed() -> Result<()> {
     let file = folder.join("shop.db");
     // An empty file is an empty database.
     std::fs::write(&file, b"")?;
-    let server = Arc::new(Server::connect(&format!("sqlite://{}", file.display()), None).await?);
+    let server = Arc::new(
+        Server::connect(
+            &swale::connection_url::ConnectionUrl::of_file(&file).unwrap().to_url().unwrap(),
+            None,
+        )
+        .await?,
+    );
     builds_and_changes(&server, Dialect::Sqlite).await?;
     let text =
         as_one_text(&["CREATE TABLE half (id int)".into(), "DROP TABLE nowhere".into()], Dialect::Sqlite);

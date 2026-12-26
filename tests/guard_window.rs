@@ -40,7 +40,14 @@ async fn open_file(folder: &std::path::Path, name: &str) -> Arc<Server> {
     let file = folder.join(name);
     let database = rusqlite::Connection::open(&file).unwrap();
     database.execute_batch("create table orders (id integer primary key, note text)").unwrap();
-    Arc::new(Server::connect(&format!("sqlite://{}", file.display()), None).await.unwrap())
+    Arc::new(
+        Server::connect(
+            &swale::connection_url::ConnectionUrl::of_file(&file).unwrap().to_url().unwrap(),
+            None,
+        )
+        .await
+        .unwrap(),
+    )
 }
 
 fn place(environment: Option<Environment>) -> Place {

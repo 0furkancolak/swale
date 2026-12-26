@@ -65,6 +65,7 @@ fn files_belong_to_this_user_and_hold_no_password() {
     let file = folder.join("connections.json");
     #[cfg(unix)]
     assert_eq!((mode(&folder), mode(&file)), (0o700, 0o600));
+    assert!(file.is_file());
 
     for url in ["postgres://ayse:hunter2@db.example/shop", "postgres://db.example/shop?password=hunter2"] {
         let leaking = Connection::new("Leak".into(), url.into());

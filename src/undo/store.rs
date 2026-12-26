@@ -295,7 +295,10 @@ impl Store {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
             found => found.with_context(|| format!("Could not read {}", self.folder.display()))?,
         };
-        Ok(found.map(|file| Ok(file?.path())).collect::<io::Result<_>>()?)
+        let mut files: Vec<PathBuf> = found.map(|file| Ok(file?.path())).collect::<io::Result<_>>()?;
+        // The file that Windows locks lies here too, and is the only one without an ending.
+        files.retain(|file| file.extension().is_some());
+        Ok(files)
     }
 
     fn prepare_folder(&self) -> Result<()> {

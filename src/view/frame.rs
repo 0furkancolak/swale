@@ -31,6 +31,12 @@ fn buttons_lie_on_window(window: &Window) -> bool {
     cfg!(target_os = "macos") && !window.is_fullscreen()
 }
 
+/// Windows draws its buttons at the end of the tabs, and so does a Linux desktop that leaves the frame to its apps.
+fn buttons_lie_beside_tabs(window: &Window) -> bool {
+    cfg!(windows)
+        || cfg!(target_os = "linux") && matches!(window.window_decorations(), Decorations::Client { .. })
+}
+
 /// Without a sidebar, the button that brings it back stands before the tabs.
 pub fn frame(
     sidebar: Option<AnyElement>,
@@ -68,7 +74,7 @@ pub fn frame(
             true => {
                 let row = div().id("tab-row").flex_shrink_0().child(top_row);
                 // Window buttons in this row reach the corner of the window.
-                this.child(row.when(!cfg!(target_os = "macos"), |row| row.mr(px(-8.))))
+                this.child(row.when(buttons_lie_beside_tabs(window), |row| row.mr(px(-8.))))
             }
             false => this.pt_2(),
         })

@@ -45,7 +45,10 @@ fn shop(name: &str) -> PathBuf {
     let tables = "CREATE TABLE orders (id INTEGER PRIMARY KEY); INSERT INTO orders VALUES (7), (8);
         CREATE TABLE customers (id INTEGER PRIMARY KEY)";
     shop.execute_batch(tables).unwrap();
-    let connection = Connection::new("Shop".into(), format!("sqlite://{}", file.display()));
+    let connection = Connection::new(
+        "Shop".into(),
+        swale::connection_url::ConnectionUrl::of_file(&file).unwrap().to_url().unwrap(),
+    );
     ConnectionStore::in_folder(folder.clone()).save(&[connection]).unwrap();
     folder
 }

@@ -57,7 +57,12 @@ impl Bench {
     async fn sqlite(name: &str) -> Self {
         let file = folder().join(format!("{name}.db"));
         rusqlite::Connection::open(&file).unwrap().execute_batch("PRAGMA user_version = 1").unwrap();
-        let server = Server::connect(&format!("sqlite://{}", file.display()), None).await.unwrap();
+        let server = Server::connect(
+            &swale::connection_url::ConnectionUrl::of_file(&file).unwrap().to_url().unwrap(),
+            None,
+        )
+        .await
+        .unwrap();
         Self { server: Arc::new(server), engine: Engine::Sqlite, file: Some(file) }
     }
 

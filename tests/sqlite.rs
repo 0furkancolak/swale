@@ -40,7 +40,7 @@ impl TestFile {
     fn new(name: &str) -> Self {
         let folder = std::env::temp_dir().join(format!("swale {name} {}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
-        let file = folder.join("ğ 100%?#.db");
+        let file = folder.join(if cfg!(windows) { "ğ 100%#.db" } else { "ğ 100%?#.db" });
         Connection::open(&file).unwrap().execute_batch(FIXTURE).unwrap();
         Self { url: ConnectionUrl::of_file(&file).unwrap().to_url().unwrap(), folder }
     }
