@@ -40,6 +40,12 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --check
       - run: cargo test --locked --features driver --no-fail-fast
+      # Real servers, because each says in its own words that a login is wrong.
+      - name: Log in to databases in containers
+        if: runner.os == 'Linux' && !cancelled()
+        run: |
+          scripts/local-databases.sh
+          cargo test --locked --features driver --test local_login -- --ignored --nocapture --test-threads=1
       # The keychain of the runner itself, with made-up secrets.
       - name: Try the Credential Manager
         if: runner.os == 'Windows'

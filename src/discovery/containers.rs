@@ -10,16 +10,28 @@ use std::{
 use serde::Deserialize;
 use tokio::{task::JoinSet, time::timeout};
 
-use super::{ANSWER_TIMEOUT, Found, port_for_driver};
+use super::{ANSWER_TIMEOUT, Found, port_for_driver, started_with::StartedWith};
 use crate::{db::Engine, products::Product};
 
-/// The only request. The details of one container would hold its passwords.
+/// The details of one container hold its passwords, so only `started_with` asks for them.
 const LIST_URL: &str = "http://localhost/containers/json";
 
-/// What is read of a container. Its command and other labels can hold passwords, so they are left out.
+/// Where to ask for the details of a container.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContainerAddress {
+    /// Of the engine that listed it.
+    pub socket: PathBuf,
+    pub id: String,
+}
+
+/// What the list says of a container. Its command and other labels can hold passwords, so they are left out.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct Container {
+    id: Option<String>,
+    /// Of the engine that listed it.
+    #[serde(skip)]
+    socket: PathBuf,
     names: Option<Vec<String>>,
     image: String,
     ports: Option<Vec<Port>>,
@@ -79,6 +91,7 @@ impl Container {
             port,
             project: self.labels.as_ref().and_then(|labels| labels.project.clone()),
             is_tunnel: false,
+            container: self.id.clone().map(|id| ContainerAddress { socket: self.socket.clone(), id }),
         })
     }
 }
@@ -117,13 +130,33 @@ pub async fn list() -> Vec<Container> {
 }
 
 pub(super) async fn ask(socket: PathBuf) -> anyhow::Result<Vec<Container>> {
+    let mut containers: Vec<Container> =
+        client(&socket)?.get(LIST_URL).send().await?.error_for_status()?.json().await?;
+    for container in &mut containers {
+        container.socket.clone_from(&socket);
+    }
+    Ok(containers)
+}
+
+/// What a container was started with. None when it is gone or the engine does not answer. Nothing says why,
+/// because the error of the parser could repeat a password.
+pub(super) async fn started_with(container: &ContainerAddress) -> Option<StartedWith> {
+    let url = format!("http://localhost/containers/{}/json", container.id);
+    let asking = async {
+        let answer = client(&container.socket).ok()?.get(url).send().await.ok()?;
+        StartedWith::read(&answer.error_for_status().ok()?.bytes().await.ok()?)
+    };
+    timeout(ANSWER_TIMEOUT, asking).await.ok()?
+}
+
+/// Speaks to the engine behind a socket, and to nothing else.
+fn client(socket: &Path) -> reqwest::Result<reqwest::Client> {
     let client = reqwest::Client::builder();
     #[cfg(unix)]
     let client = client.unix_socket(socket);
     #[cfg(windows)]
     let client = client.windows_named_pipe(socket);
-    let client = client.build()?;
-    Ok(client.get(LIST_URL).send().await?.error_for_status()?.json().await?)
+    client.build()
 }
 
 /// Every engine that could be there, by its named pipe.

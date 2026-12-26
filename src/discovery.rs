@@ -1,12 +1,17 @@
 //! Finds the databases that run on this Mac, as docs/DISCOVERY.md says. It reads two lists, the containers of the
-//! Docker engine and the listening ports, and never speaks to a database.
+//! Docker engine and the listening ports, and never speaks to a database. Only `login` does, after a click.
 
+mod client_files;
 mod containers;
+pub mod login;
 mod programs;
+mod started_with;
 
 use std::{collections::HashSet, time::Duration};
 
 use tokio::time::timeout;
+
+pub use containers::ContainerAddress;
 
 use crate::{
     connection_url::{self, ConnectionUrl},
@@ -33,6 +38,8 @@ pub struct Found {
     pub project: Option<String>,
     /// The database itself is somewhere else.
     pub is_tunnel: bool,
+    /// None for a program.
+    pub container: Option<ContainerAddress>,
 }
 
 impl Found {

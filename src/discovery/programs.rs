@@ -173,5 +173,6 @@ fn found(product: &'static Product, port: u16) -> Found {
         port,
         project: None,
         is_tunnel: false,
+        container: None,
     }
 }

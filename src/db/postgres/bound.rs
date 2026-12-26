@@ -56,7 +56,7 @@ impl Postgres {
         if script::lifts_protection(statement, Engine::Postgres) {
             bail!("This would switch off the protection against changes");
         }
-        let client = open(&self.config, &self.tls).await?;
+        let client = open(&self.config, &self.tls).await.map_err(describe)?;
         client.batch_execute(&format!("BEGIN READ ONLY; {}", reading())).await.map_err(describe)?;
         self.set_changing(Some(client.cancel_token()));
         let result = read_bound(&client, statement, values, max_rows).await;

@@ -38,7 +38,7 @@ fn wait_until(cx: &mut TestAppContext, what: &str, mut is_done: impl FnMut(&mut 
 fn open_window(store: ConnectionStore, cx: &mut TestAppContext) -> (WindowHandle<Root>, Entity<Workspace>) {
     cx.executor().allow_parking();
     discovery::always_find(vec![
-        local_server("shop-postgres-1", 42432, false),
+        local_server("shop-postgres-1", 1, false),
         local_server("PostgreSQL", 5432, true),
     ]);
     cx.update(|cx| {
@@ -56,7 +56,7 @@ fn open_window(store: ConnectionStore, cx: &mut TestAppContext) -> (WindowHandle
     (window, content.unwrap())
 }
 
-/// Nothing listens there, and nothing is asked.
+/// Nothing listens on port 1, and a tunnel is never tried.
 fn local_server(name: &str, port: u16, is_tunnel: bool) -> Found {
     Found {
         name: name.to_owned(),
@@ -66,6 +66,7 @@ fn local_server(name: &str, port: u16, is_tunnel: bool) -> Found {
         port,
         project: (!is_tunnel).then(|| "shop".to_owned()),
         is_tunnel,
+        container: None,
     }
 }
 
@@ -442,7 +443,7 @@ async fn run_sql(url: &str, sql: &str) {
 }
 
 #[gpui_kit::test]
-async fn a_database_on_this_mac_fills_the_form_and_a_tunnel_stays_unmarked(cx: &mut TestAppContext) {
+async fn a_silent_database_on_this_mac_fills_the_form_and_a_tunnel_stays_unmarked(cx: &mut TestAppContext) {
     // The test never touches the keychain of whoever runs it.
     secrets::keep_in_memory();
     let (store, folder) = temporary_store("local");
@@ -453,12 +454,46 @@ async fn a_database_on_this_mac_fills_the_form_and_a_tunnel_stays_unmarked(cx: &
             is_on_screen(window, ("local-database", index), cx)
         });
         in_window(window, cx, |window, cx| window.click(("local-database", index), cx));
+        wait_until(cx, "the form", |cx| is_on_screen(window, "save", cx));
+        in_window(window, cx, |window, _| {
+            assert_eq!(window.find("password").focused(), Some(true), "the cursor is somewhere else");
+            // Nobody is logged in through a tunnel by itself, so there is nothing to explain.
+            let reason = window.try_find("connect-error").map(|reason| format!("{reason:?}"));
+            let expected = (index == 0).then_some("Nothing answers at localhost:1.");
+            assert_eq!(reason.is_some(), expected.is_some());
+            assert!(reason.unwrap_or_default().contains(expected.unwrap_or_default()));
+        });
         in_window(window, cx, |window, cx| window.click("save", cx));
         wait_until(cx, "the saved connection", |_| saved().len() == index + 1);
         // Loading the list again must not mark the tunnel either.
         assert_eq!(saved()[index].environment, environment);
     }
     assert_eq!(saved()[0].name, "shop-postgres-1");
-    assert_eq!(saved()[0].url, "postgres://postgres@localhost:42432");
+    assert_eq!(saved()[0].url, "postgres://postgres@localhost:1");
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[gpui_kit::test]
+async fn the_form_says_that_a_server_needs_no_database(cx: &mut TestAppContext) {
+    let (store, _) = temporary_store("optional");
+    let (window, _) = open_window(store, cx);
+    let shown = |url: &'static str, cx: &mut TestAppContext| {
+        in_window(window, cx, |window, cx| window.press("secondary-shift-n", cx));
+        in_window(window, cx, |window, cx| {
+            window.click("url", cx);
+            window.input(url, cx);
+        });
+        in_window(window, cx, |window, cx| window.click("details", cx));
+        let mut field = None;
+        in_window(window, cx, |window, _| {
+            field = window.try_find("database").map(|field| format!("{field:?}"));
+        });
+        in_window(window, cx, |window, cx| window.press("escape", cx));
+        field
+    };
+    for url in ["postgres://localhost", "mysql://localhost", "mongodb://localhost", "sqlserver://localhost"] {
+        let field = shown(url, cx).expect(url);
+        assert!(field.contains("Optional"), "{field}");
+    }
+    assert_eq!(shown("sqlite:///tmp/shop.db", cx), None, "a file has no other databases");
 }

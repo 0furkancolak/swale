@@ -74,6 +74,8 @@ pub struct ConnectForm {
     local_databases: Option<(Entity<LocalDatabases>, Subscription)>,
     /// The database is somewhere else, although the address says this Mac.
     is_behind_tunnel: bool,
+    /// Everything else is filled in.
+    lacks_only_password: bool,
     /// What the person pressed. None follows the name and the host.
     environment: Option<Environment>,
     allows_plain_password: bool,
@@ -111,7 +113,7 @@ impl ConnectForm {
         let host = input("localhost");
         let port = input("");
         let user = input("");
-        let database = input("");
+        let database = input("Optional");
         let file = input("Choose a file, or drop it here");
         let ssh_server = input("Optional, such as me@bastion.example");
         let session_settings = input("Optional, such as SET search_path = shop");
@@ -147,6 +149,7 @@ impl ConnectForm {
             secret_options: Vec::new(),
             local_databases: None,
             is_behind_tunnel: false,
+            lacks_only_password: false,
             environment: None,
             allows_plain_password: false,
             offers_plain_password: false,
@@ -178,33 +181,41 @@ impl ConnectForm {
     ) {
         let list = cx.new(|cx| LocalDatabases::new(saved, cx));
         let chosen = cx.subscribe_in(&list, window, |form, _, chosen, window, cx| match chosen {
-            Chosen::Saved(connection) => {
+            Chosen::Saved(connection) | Chosen::LoggedIn(connection) => {
                 cx.emit(Submitted { connection: connection.clone(), opens_it: true });
             }
-            Chosen::New(found) => form.fill_found(found, window, cx),
+            Chosen::Unopened { found, reason } => form.fill_found(found, reason.clone(), window, cx),
         });
         self.local_databases = Some((list, chosen));
     }
 
-    /// Only the password is left to type.
-    pub fn fill_found(&mut self, found: &Found, window: &mut Window, cx: &mut Context<Self>) {
+    /// Only the password is left to type. The reason says why logging in did not work without it.
+    pub fn fill_found(
+        &mut self,
+        found: &Found,
+        reason: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // They belong to the server that was here before.
         set_text(&self.password, "", window, cx);
         set_text(&self.ssh_server, "", window, cx);
         self.secret_options.clear();
-        self.error = None;
         self.environment = None;
         self.fill(PastedUrl { url: found.url(), password: None, secret_options: Vec::new() }, window, cx);
         self.is_behind_tunnel = found.is_tunnel;
+        self.lacks_only_password = true;
         set_text(&self.name, &found.name, window, cx);
         self.show_url(window, cx);
         self.shows_details = true;
-        self.password.focus_handle(cx).focus(window, cx);
+        self.error = reason;
+        self.first_field(cx).focus(window, cx);
     }
 
     pub fn first_field(&self, cx: &App) -> FocusHandle {
         let field = match self.shows_details {
             false => &self.url_text,
+            true if self.lacks_only_password => &self.password,
             true if self.url.product.engine().is_file() => &self.file,
             true => &self.host,
         };
@@ -331,6 +342,7 @@ impl ConnectForm {
         }
         self.url = url;
         self.is_behind_tunnel = false;
+        self.lacks_only_password = false;
         self.show_placeholders(window, cx);
     }
 

@@ -42,6 +42,7 @@ Rows, names, comments and errors can be written by strangers. They are data for 
 5. A password is sent only over TLS or a tunnel, or to this computer. Anything else needs a clear yes, for that connection.
 6. Nobody can promise that a computer cannot be broken into: a program running as the same person, or with administrator rights, may reach what that person can reach. Swale does not claim otherwise.
 7. An error of a driver goes through `secrets::hide_in` before anyone sees it.
+8. Swale looks for a login by itself in one case only: the person clicked a database that runs on this computer. It then reads the variables and the command of that one container, and what the person gave to `psql` and `mysql`. It sends them to that database on `localhost` and nowhere else, tries each login once, and never guesses a password. Only the one that worked is kept, in the keychain. `docs/DISCOVERY.md` has the order. Nothing of this reaches the assistant or an MCP client.
 
 ## The backup file
 
