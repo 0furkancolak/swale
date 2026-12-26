@@ -1,0 +1,85 @@
+[package]
+name = "swale"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Every database, in one calm window"
+license = "MIT"
+repository = "https://github.com/0furkancolak/swale"
+
+[[test]]
+name = "mcp"
+harness = false
+
+[dependencies]
+# Encrypts the records of changes, and the backup of the connections with a passphrase.
+age = { version = "0.13", default-features = false }
+anthropic = { version = "0.5", default-features = false, features = ["native-tls"] }
+anyhow = "1"
+bson = { version = "3", features = ["serde_json-1"] }
+bytes = "1"
+flate2 = "1"
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+# Pins one gpui distribution (gpui 0.3.0). Never add gpui, gpui-pre or gpui-fast next to it.
+gpui-kit = { version = "=1.1.0", features = ["tree-sitter-sql"] }
+# Writes pictures. The window has it already, for icons and images.
+image = { version = "0.25", default-features = false, features = ["png"] }
+keyring = "4.2"
+# The editor describes suggestions with these types.
+lsp-types = "0.97"
+mongodb = { version = "3.11", default-features = false, features = ["compat-3-3-0", "bson-3", "dns-resolver", "rustls-tls"] }
+mysql_async = { version = "0.36", default-features = false, features = ["minimal", "native-tls-tls"] }
+native-tls = "0.2"
+postgres-native-tls = "0.5"
+redis = { version = "1", default-features = false, features = ["tokio-native-tls-comp"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "native-tls", "stream"] }
+postgres-protocol = "0.6"
+roxmltree = "0.21"
+rusqlite = { version = "0.44", default-features = false, features = ["bundled", "column_decltype", "hooks"] }
+serde = { version = "1", features = ["derive"] }
+# A MongoDB command is named by its first key, so the order has to survive.
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+sha1 = "0.11"
+sha2 = "0.11"
+sqlformat = "0.5.1"
+tiberius = { version = "0.13", default-features = false, features = ["native-tls", "tds80", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
+tokio-native-tls = "0.3"
+tokio-postgres = "0.7"
+tokio-util = { version = "0.7", features = ["compat", "rt"] }
+url = "2"
+zeroize = "1"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs", "process"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# For the two calls that say how this app is signed.
+core-foundation = "0.10"
+# `keyring` cannot reach iCloud Keychain.
+security-framework = { version = "3.7", features = ["OSX_10_15"] }
+
+[target.'cfg(windows)'.dependencies]
+# `keyring` cannot say that a password stays on this computer.
+keyring-core = "1.1"
+# Which program listens on which port.
+listeners = "0.6"
+trash = "5"
+# How many names a file has.
+winapi-util = "0.1.11"
+# How much of the disk is free, and whether another Swale still runs.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
+
+[features]
+# Scripted input and screenshots of the running app, debug builds only.
+driver = ["gpui-kit/driver"]
+# Claude through the person's own `claude` program. Only for a build that nobody else gets, see docs/SAFETY.md.
+own-claude = []
+
+[profile.release]
+lto = "thin"
+strip = true
+
+[dev-dependencies]
+anthropic = { version = "0.5", default-features = false, features = ["test-util"] }
+tokio = { version = "1", features = ["macros"] }

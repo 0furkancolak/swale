@@ -1,0 +1,1 @@
+Database logos from Simple Icons 16.41.0 (CC0 1.0, https://simpleicons.org). The logos are trademarks of their owners and only name the database a connection belongs to. Draw them in one colour with `assets::engine_logo`.
