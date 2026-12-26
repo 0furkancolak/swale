@@ -154,7 +154,8 @@ impl Login {
         // Without the answer every database has a row of its own.
         let empty_databases = server.empty_databases().await.unwrap_or_default();
         // Without a name these list the tables of every database at once.
-        let lists_everything = matches!(server.engine(), Engine::MySql | Engine::ClickHouse);
+        let lists_everything =
+            matches!(server.engine(), Engine::MySql | Engine::ClickHouse | Engine::Cassandra);
         if lists_everything && !names_database {
             let chosen = databases.iter().find(|name| **name == current).or(databases.first());
             if let Some(chosen) = chosen {

@@ -10,11 +10,11 @@ use crate::connections::{Connection, Environment};
 /// Answers of real engines, with other names and shorter.
 const CONTAINERS: &str = r#"[
     {"Names": ["/shop-rabbitmq-1"], "Image": "rabbitmq:4.2.9-management-alpine",
-        "Command": "secret", "Labels": {"com.docker.compose.project": "shop", "password": "secret"},
+        "Id": "0a1b", "Command": "secret", "Labels": {"com.docker.compose.project": "shop", "password": "secret"},
         "Ports": [{"IP": "", "PrivatePort": 4369, "Type": "tcp"},
             {"IP": "0.0.0.0", "PrivatePort": 5672, "PublicPort": 42672, "Type": "tcp"},
             {"IP": "0.0.0.0", "PrivatePort": 15672, "PublicPort": 42673, "Type": "tcp"}]},
-    {"Names": ["/shop-postgres-1"], "Image": "postgres:17.11-alpine",
+    {"Id": "2c3d", "Names": ["/shop-postgres-1"], "Image": "postgres:17.11-alpine",
         "Labels": {"com.docker.compose.project": "shop"},
         "Ports": [{"IP": "0.0.0.0", "PrivatePort": 5432, "PublicPort": 42432, "Type": "tcp"},
             {"IP": "::", "PrivatePort": 5432, "PublicPort": 42432, "Type": "tcp"}]},
@@ -146,6 +146,20 @@ fn a_saved_connection_counts_whatever_it_calls_this_mac() {
     assert!(!saved("postgres://localhost:5433") && !saved("postgres://db.example:5432"));
 }
 
+/// Gives back the request.
+#[cfg(unix)]
+fn answer_once(engine: &UnixListener, answer: &'static str) -> std::thread::JoinHandle<String> {
+    let engine = engine.try_clone().unwrap();
+    std::thread::spawn(move || {
+        let (mut client, _) = engine.accept().unwrap();
+        let mut request = [0; 1024];
+        let length = std::io::Read::read(&mut client, &mut request).unwrap();
+        let head = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: application/json\r\n";
+        write!(client, "{head}Content-Length: {}\r\n\r\n{answer}", answer.len()).unwrap();
+        String::from_utf8_lossy(&request[..length]).into_owned()
+    })
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn an_engine_is_asked_over_its_socket_and_a_missing_one_gives_an_error() {
@@ -155,17 +169,21 @@ async fn an_engine_is_asked_over_its_socket_and_a_missing_one_gives_an_error() {
     assert!(containers::ask(socket.clone()).await.is_err());
 
     let engine = UnixListener::bind(&socket).unwrap();
-    let answering = std::thread::spawn(move || {
-        let (mut client, _) = engine.accept().unwrap();
-        let mut request = [0; 1024];
-        let length = std::io::Read::read(&mut client, &mut request).unwrap();
-        let head = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: application/json\r\n";
-        write!(client, "{head}Content-Length: {}\r\n\r\n{CONTAINERS}", CONTAINERS.len()).unwrap();
-        String::from_utf8_lossy(&request[..length]).into_owned()
-    });
-    let listed = containers::ask(socket).await.unwrap();
-    assert_eq!(merge(listed, Vec::new()).len(), 2);
+    let answering = answer_once(&engine, CONTAINERS);
+    let listed = merge(containers::ask(socket).await.unwrap(), Vec::new());
+    assert_eq!(listed.len(), 2);
     assert!(answering.join().unwrap().starts_with("GET /containers/json HTTP/1.1\r\n"));
+
+    // The details come from the engine that listed the container.
+    let postgres = &listed[1];
+    let container = postgres.container.as_ref().unwrap();
+    let details = r#"{"Args": ["postgres"], "Config": {"Env": ["POSTGRES_PASSWORD=pw"]}}"#;
+    let answering = answer_once(&engine, details);
+    let started_with = containers::started_with(container).await.unwrap();
+    assert_eq!(started_with.ways(postgres.product).len(), 1);
+    assert!(answering.join().unwrap().starts_with("GET /containers/2c3d/json HTTP/1.1\r\n"));
+    drop(engine);
+    assert!(containers::started_with(container).await.is_none());
 
     fs::create_dir_all(folder.join("contexts/meta/a")).unwrap();
     fs::write(folder.join("config.json"), r#"{"currentContext": "orbstack"}"#).unwrap();

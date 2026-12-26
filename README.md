@@ -12,6 +12,7 @@ every change before it runs, and can take many of them back for seven days.
 ## What it does
 
 - **One tree for a whole server.** Every database, down to columns, indexes and the SQL that creates a table.
+- **Local databases open with one click.** Nafru Swale finds what runs on your computer, in containers too, and logs in with what the container or your own `~/.pgpass` and `~/.my.cnf` say. It never guesses a password.
 - **Editing in the grid.** Changes wait until you save them, and the review shows the statement and the number of rows first.
 - **Undo for seven days.** Saved changes, deleted rows and dropped tables in PostgreSQL, MySQL and SQLite. When something is too large to keep, Nafru Swale warns twice before it runs.
 - **Queries.** Suggestions, one statement at a time, history, saved queries, EXPLAIN, export as CSV, JSON, Markdown and Excel.

@@ -14,7 +14,9 @@ use std::{
 use anyhow::{Context as _, Result, anyhow, bail};
 use native_tls::TlsConnector;
 use postgres_native_tls::MakeTlsConnector;
-use tokio_postgres::{CancelToken, Client, Config, SimpleQueryMessage, SimpleQueryRow, config::SslMode};
+use tokio_postgres::{
+    CancelToken, Client, Config, SimpleQueryMessage, SimpleQueryRow, config::SslMode, error::SqlState,
+};
 use url::Url;
 
 use crate::undo::{self, Keeping, Proof};
@@ -37,6 +39,8 @@ use crate::{
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Every server is made with it.
+const USUAL_DATABASE: &str = "postgres";
 
 /// Goes with each text that reads, and holds only for it. A setting for the whole session would be wrong behind a
 /// pooler: the next text can reach another connection, and the setting would stay on one that other programs use.
@@ -108,7 +112,17 @@ impl Postgres {
             config.options(format!("{from_url} {settings}").trim().to_owned());
         }
         let tls = MakeTlsConnector::new(tls_connector(config.get_ssl_mode(), &certificates)?);
-        let client = open(&config, &tls).await?;
+        let client = match open(&config, &tls).await {
+            // Without a name the server takes the database named after the user, which need not exist.
+            Err(error)
+                if config.get_dbname().is_none() && error.code() == Some(&SqlState::UNDEFINED_DATABASE) =>
+            {
+                config.dbname(USUAL_DATABASE);
+                open(&config, &tls).await
+            }
+            opened => opened,
+        };
+        let client = client.map_err(describe)?;
         let is_pooler_console =
             config.get_dbname() == Some(pooler::DATABASE) && pooler::is_console(&client).await;
         if is_pooler_console {
@@ -250,7 +264,7 @@ impl Postgres {
         if self.is_pooler_console {
             bail!("Swale only reads what PgBouncer says about itself");
         }
-        let client = open(&self.config, &self.tls).await?;
+        let client = open(&self.config, &self.tls).await.map_err(describe)?;
         if expected_rows.is_some() {
             client.batch_execute("BEGIN READ WRITE").await.map_err(describe)?;
         }
@@ -333,7 +347,7 @@ impl Postgres {
 
     /// A connection of its own to the same database, for administration and moving data. It may write.
     pub(crate) async fn open_session(&self) -> Result<Client> {
-        open(&self.config, &self.tls).await
+        open(&self.config, &self.tls).await.map_err(describe)
     }
 
     /// For the tools of PostgreSQL, which log in themselves.
@@ -343,7 +357,7 @@ impl Postgres {
 
     /// A connection of its own for one approved change.
     pub(in crate::db) async fn changing_session(&self) -> Result<Saving> {
-        let client = open(&self.config, &self.tls).await?;
+        let client = open(&self.config, &self.tls).await.map_err(describe)?;
         Ok(Saving { client })
     }
 
@@ -375,8 +389,8 @@ impl Postgres {
     }
 }
 
-async fn open(config: &Config, tls: &MakeTlsConnector) -> Result<Client> {
-    let (client, connection) = config.connect(tls.clone()).await.map_err(describe)?;
+async fn open(config: &Config, tls: &MakeTlsConnector) -> Result<Client, tokio_postgres::Error> {
+    let (client, connection) = config.connect(tls.clone()).await?;
     // Its error also reaches whoever waits for a query, so there is nothing to report here.
     tokio::spawn(connection);
     Ok(client)

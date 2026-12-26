@@ -36,7 +36,7 @@ use super::{
 use crate::{
     connections::{Connection, ConnectionStore},
     db::Relation,
-    discovery,
+    discovery::{self, login},
     find::rows_with_text,
     guard::Place,
     practice, runtime, secrets,
@@ -102,6 +102,8 @@ pub struct Workspace {
     _page_events: Subscription,
     /// Its part about what runs on this Mac, while it is on screen.
     local_databases: Option<Subscription>,
+    /// To a local database that was chosen in the quick search.
+    logging_in: Task<()>,
 }
 
 impl Workspace {
@@ -177,6 +179,7 @@ impl Workspace {
             page,
             _page_events: page_events,
             local_databases: None,
+            logging_in: Task::ready(()),
         };
         workspace.open_last(window, cx);
         workspace
@@ -252,17 +255,50 @@ impl Workspace {
         let list = cx.new(|cx| LocalDatabases::new(saved, cx).shows_all());
         let chosen = cx.subscribe_in(&list, window, |workspace, _, chosen, window, cx| match chosen {
             Chosen::Saved(connection) => workspace.open(connection.clone(), window, cx),
-            Chosen::New(found) => workspace.open_form_for(found, window, cx),
+            Chosen::LoggedIn(connection) => workspace.keep_and_open(connection.clone(), window, cx),
+            Chosen::Unopened { found, reason } => {
+                workspace.open_form_for(found, reason.clone(), window, cx);
+            }
         });
         self.local_databases = Some(chosen);
         self.page.update(cx, |page, cx| page.set_local_databases(Some(list), cx));
     }
 
-    /// Only the password is left to type. Nothing connects by itself.
-    fn open_form_for(&mut self, found: &discovery::Found, window: &mut Window, cx: &mut Context<Self>) {
+    /// Only the password is left to type. The reason says why logging in did not work without it.
+    fn open_form_for(
+        &mut self,
+        found: &discovery::Found,
+        reason: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let form = cx.new(|cx| ConnectForm::new(None, window, cx));
-        form.update(cx, |form, cx| form.fill_found(found, window, cx));
+        form.update(cx, |form, cx| form.fill_found(found, reason, window, cx));
         self.show_form("Add connection", form, window, cx);
+    }
+
+    /// The quick search is closed by now, so a note says what goes on.
+    fn log_in_to(&mut self, found: discovery::Found, window: &mut Window, cx: &mut Context<Self>) {
+        /// Names the note.
+        struct LoggingIn;
+        // The database is somewhere else, so nothing is tried there.
+        if found.is_tunnel {
+            self.open_form_for(&found, None, window, cx);
+            return;
+        }
+        let note = Notification::info(format!("Logging in to {}", found.name));
+        window.push_notification(note.id::<LoggingIn>().autohide(false), cx);
+        let logged_in = runtime::spawn_while_wanted(cx, login::log_in(found.clone()));
+        self.logging_in = cx.spawn_in(window, async move |workspace, cx| {
+            let logged_in = logged_in.await;
+            _ = workspace.update_in(cx, |workspace, window, cx| {
+                window.remove_notification::<LoggingIn>(cx);
+                match logged_in {
+                    Ok(connection) => workspace.keep_and_open(connection, window, cx),
+                    Err(error) => workspace.open_form_for(&found, Some(format!("{error:#}")), window, cx),
+                }
+            });
+        });
     }
 
     fn on_page_event(
@@ -499,7 +535,7 @@ impl Workspace {
             }
             Found::Connection(connection) => self.open(connection, window, cx),
             Found::NewPractice => self.open_practice_form(window, cx),
-            Found::Local(found) => self.open_form_for(&found, window, cx),
+            Found::Local(found) => self.log_in_to(found, window, cx),
         }
     }
 

@@ -1,11 +1,13 @@
-//! The list "Running on this Mac": what `discovery` found, and which of it is saved already.
+//! The list "Running on this Mac": what `discovery` found, and which of it is saved already. A click logs in.
 
 use gpui_kit::{
     assets::IconName,
     component::{
-        ActiveTheme as _, Sizable as _, StyledExt as _,
+        ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _,
         button::{Button, ButtonVariants as _},
-        h_flex, v_flex,
+        h_flex,
+        spinner::Spinner,
+        v_flex,
     },
     prelude::FluentBuilder as _,
     *,
@@ -14,7 +16,7 @@ use gpui_kit::{
 use super::connect_form::product_icon;
 use crate::{
     connections::Connection,
-    discovery::{self, Found},
+    discovery::{self, Found, login},
     platform::THIS_COMPUTER,
     runtime,
 };
@@ -22,10 +24,17 @@ use crate::{
 /// Above a form, higher lists scroll, so the form stays on screen. Ends within a row, which shows that there is more.
 const MAX_HEIGHT: Pixels = px(240.);
 
-/// What the person clicked.
+/// What became of a click.
 pub enum Chosen {
-    New(Found),
     Saved(Connection),
+    /// It is not in the list of connections yet. Its password is in the keychain.
+    LoggedIn(Connection),
+    /// Only the person can go on.
+    Unopened {
+        found: Found,
+        /// None when nothing was tried.
+        reason: Option<String>,
+    },
 }
 
 pub struct LocalDatabases {
@@ -33,14 +42,26 @@ pub struct LocalDatabases {
     found: Vec<Found>,
     max_height: Option<Pixels>,
     _looking: Task<()>,
+    logging_in: Option<LoggingIn>,
+}
+
+/// Dropping it stops the attempt.
+struct LoggingIn {
+    port: u16,
+    _task: Task<()>,
 }
 
 impl EventEmitter<Chosen> for LocalDatabases {}
 
 impl LocalDatabases {
     pub fn new(saved: Vec<Connection>, cx: &mut Context<Self>) -> Self {
-        let mut list =
-            Self { saved, found: Vec::new(), max_height: Some(MAX_HEIGHT), _looking: Task::ready(()) };
+        let mut list = Self {
+            saved,
+            found: Vec::new(),
+            max_height: Some(MAX_HEIGHT),
+            _looking: Task::ready(()),
+            logging_in: None,
+        };
         list.look(cx);
         list
     }
@@ -62,15 +83,45 @@ impl LocalDatabases {
         });
     }
 
+    fn open(&mut self, found: &Found, cx: &mut Context<Self>) {
+        let found = found.clone();
+        // The database is somewhere else, so nothing is tried there.
+        if found.is_tunnel {
+            cx.emit(Chosen::Unopened { found, reason: None });
+            return;
+        }
+        let port = found.port;
+        let logged_in = runtime::spawn_while_wanted(cx, login::log_in(found.clone()));
+        let task = cx.spawn(async move |list, cx| {
+            let chosen = match logged_in.await {
+                Ok(connection) => Chosen::LoggedIn(connection),
+                Err(error) => Chosen::Unopened { found, reason: Some(format!("{error:#}")) },
+            };
+            _ = list.update(cx, |list, cx| {
+                list.logging_in = None;
+                cx.emit(chosen);
+                cx.notify();
+            });
+        });
+        self.logging_in = Some(LoggingIn { port, _task: task });
+        cx.notify();
+    }
+
     fn render_row(&self, index: usize, found: &Found, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let muted = cx.theme().muted_foreground;
         let saved = found.saved_in(&self.saved).cloned();
+        let is_logging_in = self.logging_in.as_ref().is_some_and(|attempt| attempt.port == found.port);
         let note = match &saved {
+            _ if is_logging_in => Some("Logging in"),
             Some(_) => Some("Saved"),
             None => found.is_tunnel.then_some("Through a tunnel"),
         };
         let name = saved.as_ref().map_or(&found.name, |connection| &connection.name).clone();
-        let action = if saved.is_some() { "Open" } else { "Fill in" };
+        let action = match &saved {
+            _ if is_logging_in => "Logging in to",
+            None if found.is_tunnel => "Fill in",
+            _ => "Open",
+        };
         let label = format!("{action} {name}, {}, {}", found.product_label(), found.address());
         let chosen = found.clone();
         let small = |text: String| div().flex_none().text_xs().text_color(muted).child(text);
@@ -82,6 +133,7 @@ impl LocalDatabases {
             .child(div().min_w_0().truncate().text_sm().child(name))
             .child(small(found.product_label()))
             .child(div().flex_1())
+            .children(is_logging_in.then(|| Spinner::new().xsmall()))
             .children(note.map(|note| small(note.to_owned())))
             .child(small(found.address()));
         Button::new(("local-database", index))
@@ -90,12 +142,11 @@ impl LocalDatabases {
             .h(px(28.))
             .px_2()
             .accessibility_label(label)
+            .disabled(self.logging_in.is_some())
             .child(content)
-            .on_click(cx.listener(move |_, _, _, cx| {
-                cx.emit(match &saved {
-                    Some(connection) => Chosen::Saved(connection.clone()),
-                    None => Chosen::New(chosen.clone()),
-                });
+            .on_click(cx.listener(move |list, _, _, cx| match &saved {
+                Some(connection) => cx.emit(Chosen::Saved(connection.clone())),
+                None => list.open(&chosen, cx),
             }))
     }
 }
