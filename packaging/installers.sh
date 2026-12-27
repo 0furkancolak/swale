@@ -34,7 +34,7 @@ make_debian_package() {
     root="$work/root"
     install -Dm755 "$folder/swale" "$root/usr/bin/swale"
     install -Dm644 LICENSE "$root/usr/share/doc/swale/copyright"
-    install -Dm644 -t "$root/usr/share/doc/swale" THIRD_PARTY_LICENSES.txt README.md CHANGELOG.md
+    install -Dm644 -t "$root/usr/share/doc/swale" THIRD_PARTY_LICENSES.txt README*.md CHANGELOG.md
     install -Dm644 -t "$root/usr/share/applications" packaging/linux/swale.desktop
     install -Dm644 brand/logo/app-icon.svg "$root/usr/share/icons/hicolor/scalable/apps/swale.svg"
     # dpkg-shlibdeps only works beside a debian/control file.

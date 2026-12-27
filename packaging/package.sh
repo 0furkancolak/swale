@@ -98,7 +98,7 @@ fi
 
 rm -rf "$folder" "$folder".*
 mkdir -p "$folder/docs" "$folder/brand/logo"
-cp "$binary" LICENSE THIRD_PARTY_LICENSES.txt README.md CHANGELOG.md "$folder/"
+cp "$binary" LICENSE THIRD_PARTY_LICENSES.txt README*.md CHANGELOG.md "$folder/"
 # The pictures of the README.
 cp docs/swale.png "$folder/docs/"
 cp brand/logo/app-icon.svg "$folder/brand/logo/"
