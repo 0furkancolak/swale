@@ -74,7 +74,5 @@ jobs:
             - Mac (Apple silicon and Intel): the `.dmg`, or `brew install --cask 0furkancolak/tap/swale`
             - Windows: the `-setup.exe`, or Scoop
             - Debian and Ubuntu: the `.deb`. Other Linux distributions: the `.tar.gz`
-
-            Nobody has used it by hand on Windows or Linux yet.
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

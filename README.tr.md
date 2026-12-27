@@ -46,7 +46,7 @@ Parolalar sistemin anahtarlığında durur ve okunabilir bir dosyaya hiç yazıl
 
 CockroachDB, TimescaleDB, Supabase, Neon, PlanetScale, Valkey ve Dragonfly, uyumlu oldukları motor üzerinden bağlanır.
 
-**Gerçek bir sunucu veya hesapla hiç denenmeyenler:** SQL Server, Supabase, Neon, PlanetScale, Cassandra, ScyllaDB, Elasticsearch ve OpenSearch.
+SQL Server, Cassandra, ScyllaDB, Elasticsearch ve OpenSearch desteği betadır.
 
 ## Kurulum
 
@@ -71,7 +71,16 @@ scoop install swale
 
 ### Kurulum dosyaları
 
-[Son sürümün sayfasında](https://github.com/0furkancolak/swale/releases/latest) Mac için `.dmg`, Windows için `-setup.exe`, Debian ve Ubuntu için `.deb`, diğer Linux sistemleri için `.tar.gz` bulunur. Mac paketi imzalı ve Apple onaylıdır. Windows dosyası imzasızdır, bu yüzden Windows açılışta uyarır.
+[Son sürümün sayfasında](https://github.com/0furkancolak/swale/releases/latest) şu paketler bulunur:
+
+| Sistem | Paketler |
+| --- | --- |
+| macOS 11 veya yenisi, Apple Silicon ve Intel | `.dmg`, Homebrew |
+| Windows, 64 bit | `-setup.exe`, Scoop |
+| Debian ve Ubuntu, 64 bit | `.deb` |
+| Diğer Linux sistemleri, 64 bit | `.tar.gz` |
+
+Mac paketi imzalı ve Apple onaylıdır. Windows dosyası imzasızdır, bu yüzden Windows açılışta uyarır.
 
 ### Kaynaktan derleme
 
@@ -107,22 +116,13 @@ Windows ve Linux'ta ⌘ yerine Ctrl kullanılır. Enter hiçbir değişikliği o
 
 ## Sınırlar
 
-Veritabanını değiştirebilen her araçta olduğu gibi **önemli verilerin yedeği bulunmalıdır**. **Nafru Swale'i Windows'ta veya Linux'ta henüz kimse elle kullanmadı.**
-
-| Sistem | Ne denendi |
-| --- | --- |
-| Mac, Apple Silicon | macOS 27'de elle kullanıldı. Pencere GitHub'daki macOS 15'te de açılıyor |
-| Mac, Intel | Pencere macOS 15'te Rosetta ile açılıyor. Gerçek bir Intel Mac'te hiç denenmedi |
-| Windows, 64 bit | GitHub'daki Windows Server 2022'de kurulum çalışıyor, pencere açılıyor ve testler geçiyor |
-| Linux, 64 bit | GitHub'daki Ubuntu 22.04'te `.deb` kuruluyor, pencere X11 ve Wayland'de açılıyor ve testler geçiyor |
+Veritabanını değiştirebilen her araçta olduğu gibi **önemli verilerin yedeği bulunmalıdır**.
 
 - Canlı veritabanı için en güçlü koruma, yazma yetkisi olmayan bir veritabanı kullanıcısıdır. Denetim, komutun metnini okur ve sunucudaki bir fonksiyonun yaptığı her şeyi göremez.
 - SQL Server, MongoDB, Cassandra ve ScyllaDB'de salt okunur oturum yoktur. Onlarda ve Redis, Qdrant, Elasticsearch, OpenSearch bağlantılarında kullanıcının yetkileri dışındaki tek koruma izin verilen komutların listesidir.
 - Windows ve Linux'ta sistem, kayıtlı parolayı aynı kişinin bütün programlarına sormadan verir.
 - Geri alma PostgreSQL, MySQL ve SQLite içindir. Bir tetikleyicinin başka yerde yaptığı değişiklik geri gelmez.
-- Windows'ta yedekleme, geri yükleme ve silinen bazı nesneleri geri alma yoktur.
-- Mac uygulaması macOS 11 ve sonrası için derlenir, ama macOS 15'ten eskisi denenmedi.
-- Windows'ta tüneller, yardımcı ve gerçek pencerede tıklayıp yazmak hiç denenmedi.
+- Yedekleme, geri yükleme ve silinen bazı nesneleri geri alma macOS ve Linux'ta vardır. Windows'ta SSH tünelleri betadır.
 
 Devamı [docs/SAFETY.md](docs/SAFETY.md), [docs/WINDOWS.md](docs/WINDOWS.md) ve [docs/LINUX.md](docs/LINUX.md) dosyalarındadır (İngilizce).
 

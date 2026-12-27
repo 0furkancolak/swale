@@ -1,6 +1,6 @@
 # Swale on Linux
 
-**Nobody has used Swale by hand on Linux yet.** GitHub's Ubuntu 22.04 machine builds it, runs the tests, installs the `.deb`, opens the window on X11 with OpenGL and on Wayland (sway), both with a graphics driver in software, and removes it again. On Ubuntu 24.04 the same package was installed once and its window opened with Vulkan on X11. A real graphics card, GNOME, KDE and other distributions were never tried.
+What Swale needs on Linux, and what is different there.
 
 ## What it needs
 

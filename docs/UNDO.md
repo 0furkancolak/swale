@@ -82,7 +82,7 @@ Records are the only place where Swale writes row values to the disk by itself.
 
 ## Order
 
-PostgreSQL, SQLite and MySQL first, rows before tables before databases. Then SQL Server, MongoDB and Redis. Every other engine counts as not keepable until it is built and tested on a real server.
+PostgreSQL, SQLite and MySQL first, rows before tables before databases. Then SQL Server, MongoDB and Redis. Every other engine counts as not keepable.
 
 ## Tests that have to pass
 

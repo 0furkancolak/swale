@@ -46,7 +46,7 @@ Passwords stay in the system keychain and are never written to a readable file. 
 
 CockroachDB, TimescaleDB, Supabase, Neon, PlanetScale, Valkey and Dragonfly connect through the engine they are compatible with.
 
-**Never tried with a real server or account:** SQL Server, Supabase, Neon, PlanetScale, Cassandra, ScyllaDB, Elasticsearch and OpenSearch.
+Support for SQL Server, Cassandra, ScyllaDB, Elasticsearch and OpenSearch is beta.
 
 ## Install
 
@@ -71,7 +71,16 @@ scoop install swale
 
 ### Installers
 
-[The page of the latest release](https://github.com/0furkancolak/swale/releases/latest) has `.dmg` for Mac, `-setup.exe` for Windows and `.deb` for Debian and Ubuntu, and a `.tar.gz` for other Linux systems. The Mac package is signed and approved by Apple. The Windows file is not signed, so Windows warns when it is opened.
+[The page of the latest release](https://github.com/0furkancolak/swale/releases/latest) has these packages:
+
+| System | Packages |
+| --- | --- |
+| macOS 11 or newer, Apple Silicon and Intel | `.dmg`, Homebrew |
+| Windows, 64 bit | `-setup.exe`, Scoop |
+| Debian and Ubuntu, 64 bit | `.deb` |
+| Other Linux systems, 64 bit | `.tar.gz` |
+
+The Mac package is signed and approved by Apple. The Windows file is not signed, so Windows warns when it is opened.
 
 ### From source
 
@@ -107,22 +116,13 @@ On Windows and Linux, Ctrl takes the place of ⌘. Enter never confirms a change
 
 ## Limits
 
-**Keep a backup of anything that matters**, as with every tool that can change a database. **Nobody has used Nafru Swale by hand on Windows or Linux yet.**
-
-| System | What was tried |
-| --- | --- |
-| Mac, Apple Silicon | Used by hand on macOS 27. The window also opens on macOS 15 at GitHub |
-| Mac, Intel | The window opens under Rosetta on macOS 15. Never tried on a real Intel Mac |
-| Windows, 64 bit | On Windows Server 2022 at GitHub the installer runs, the window opens and the tests pass |
-| Linux, 64 bit | On Ubuntu 22.04 at GitHub the `.deb` installs, the window opens on X11 and Wayland, and the tests pass |
+**Keep a backup of anything that matters**, as with every tool that can change a database.
 
 - The strongest protection for production is a database user that cannot write. The review reads the text of a statement and cannot see everything a function on the server does.
 - SQL Server, MongoDB, Cassandra and ScyllaDB have no read-only session. For them, and for Redis, Qdrant, Elasticsearch and OpenSearch, lists of allowed commands are the only protection besides the rights of the user.
 - On Windows and Linux, the system hands a saved password to every program of the same person without asking.
 - Undo covers PostgreSQL, MySQL and SQLite. What a trigger did elsewhere does not come back.
-- Backup, restore and the undo of some dropped objects are missing on Windows.
-- The Mac app is built for macOS 11 and newer, but nothing older than macOS 15 was tried.
-- On Windows, tunnels, the assistant, and clicking and typing in the real window were never tried.
+- Backup, restore and the undo of some dropped objects are available on macOS and Linux. SSH tunnels on Windows are beta.
 
 More in [docs/SAFETY.md](docs/SAFETY.md), [docs/WINDOWS.md](docs/WINDOWS.md) and [docs/LINUX.md](docs/LINUX.md).
 

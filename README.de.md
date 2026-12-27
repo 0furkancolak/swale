@@ -46,7 +46,7 @@ Passwörter bleiben im Schlüsselbund des Systems und werden nie in eine lesbare
 
 CockroachDB, TimescaleDB, Supabase, Neon, PlanetScale, Valkey und Dragonfly verbinden sich über die Engine, zu der sie kompatibel sind.
 
-**Nie mit einem echten Server oder Konto getestet:** SQL Server, Supabase, Neon, PlanetScale, Cassandra, ScyllaDB, Elasticsearch und OpenSearch.
+Die Unterstützung für SQL Server, Cassandra, ScyllaDB, Elasticsearch und OpenSearch ist Beta.
 
 ## Installation
 
@@ -71,7 +71,16 @@ scoop install swale
 
 ### Installationsdateien
 
-Auf [der Seite der neuesten Version](https://github.com/0furkancolak/swale/releases/latest) liegen `.dmg` für den Mac, `-setup.exe` für Windows, `.deb` für Debian und Ubuntu und ein `.tar.gz` für andere Linux-Systeme. Das Mac-Paket ist signiert und von Apple freigegeben. Die Windows-Datei ist nicht signiert, deshalb warnt Windows beim Öffnen.
+Auf [der Seite der neuesten Version](https://github.com/0furkancolak/swale/releases/latest) liegen diese Pakete:
+
+| System | Pakete |
+| --- | --- |
+| macOS 11 oder neuer, Apple Silicon und Intel | `.dmg`, Homebrew |
+| Windows, 64 Bit | `-setup.exe`, Scoop |
+| Debian und Ubuntu, 64 Bit | `.deb` |
+| Andere Linux-Systeme, 64 Bit | `.tar.gz` |
+
+Das Mac-Paket ist signiert und von Apple freigegeben. Die Windows-Datei ist nicht signiert, deshalb warnt Windows beim Öffnen.
 
 ### Aus dem Quellcode
 
@@ -107,22 +116,13 @@ Unter Windows und Linux steht Ctrl an der Stelle von ⌘. Enter bestätigt nie e
 
 ## Grenzen
 
-**Halten Sie von allem Wichtigen eine Sicherung bereit**, wie bei jedem Werkzeug, das eine Datenbank ändern kann. **Unter Windows und Linux hat Nafru Swale noch niemand von Hand benutzt.**
-
-| System | Was getestet wurde |
-| --- | --- |
-| Mac, Apple Silicon | Von Hand benutzt unter macOS 27. Das Fenster öffnet sich auch unter macOS 15 bei GitHub |
-| Mac, Intel | Das Fenster öffnet sich mit Rosetta unter macOS 15. Nie auf einem echten Intel-Mac getestet |
-| Windows, 64 Bit | Unter Windows Server 2022 bei GitHub läuft die Installation, das Fenster öffnet sich, und die Tests bestehen |
-| Linux, 64 Bit | Unter Ubuntu 22.04 bei GitHub lässt sich das `.deb` installieren, das Fenster öffnet sich mit X11 und Wayland, und die Tests bestehen |
+**Halten Sie von allem Wichtigen eine Sicherung bereit**, wie bei jedem Werkzeug, das eine Datenbank ändern kann.
 
 - Der stärkste Schutz für die Produktion ist ein Datenbankbenutzer ohne Schreibrechte. Die Prüfung liest den Text eines Befehls und sieht nicht alles, was eine Funktion auf dem Server tut.
 - SQL Server, MongoDB, Cassandra und ScyllaDB kennen keine schreibgeschützte Sitzung. Bei ihnen sowie bei Redis, Qdrant, Elasticsearch und OpenSearch sind Listen erlaubter Befehle der einzige Schutz neben den Rechten des Benutzers.
 - Unter Windows und Linux gibt das System ein gespeichertes Passwort ohne Rückfrage an jedes Programm derselben Person.
 - Rückgängig gibt es für PostgreSQL, MySQL und SQLite. Was ein Trigger anderswo geändert hat, kommt nicht zurück.
-- Sicherung, Wiederherstellung und das Zurückholen mancher gelöschter Objekte fehlen unter Windows.
-- Die Mac-App ist für macOS 11 und neuer gebaut, getestet wurde aber nichts Älteres als macOS 15.
-- Unter Windows wurden Tunnel, der Assistent sowie Klicken und Tippen im echten Fenster nie getestet.
+- Sicherung, Wiederherstellung und das Zurückholen mancher gelöschter Objekte gibt es unter macOS und Linux. SSH-Tunnel unter Windows sind Beta.
 
 Mehr in [docs/SAFETY.md](docs/SAFETY.md), [docs/WINDOWS.md](docs/WINDOWS.md) und [docs/LINUX.md](docs/LINUX.md) (auf Englisch).
 

@@ -61,7 +61,7 @@ Rows, names, comments and errors can be written by strangers. They are data for 
 3. Turning it off asks whether the copies stay. Deleting them deletes them on every device, and the dialog says so.
 4. A copy from another device comes in through the same list as a backup file, with the same rules.
 5. macOS allows it only to an app with a Developer ID and a provisioning profile (Apple's TN3137 and TN3125). Swale looks at its own signature first, and says why when it cannot.
-6. Synchronising has not been tried yet with a real iCloud account. The published app has no provisioning profile, so iCloud Keychain is off in it.
+6. The published app has no provisioning profile, so iCloud Keychain is off in it.
 7. Such an item can have no list of allowed programs and cannot be tied to one device. Whoever can use a device with the same Apple account may reach it.
 
 ## What the guard cannot see
@@ -84,16 +84,12 @@ Measured on macOS 27 with builds without a signing identity:
 
 ## Windows
 
-Nobody has used Swale by hand on Windows yet. Its tests run there, also one that saves, replaces and deletes made-up secrets in the Credential Manager.
-
 - The keychain is the Windows Credential Manager. It gives an item to **every program of the same person**, without a question. macOS asks. So a harmful program on Windows needs less to reach a saved password.
 - One item holds 2,560 bytes. A longer secret is split over several items, never written to a file. New parts are written before the old ones go, so a crash keeps the old secret.
 - Items are saved for this computer only (`Local`), so Windows does not copy them to other computers of a company.
 - There is no iCloud Keychain, and nothing about it is shown. The encrypted backup file works the same.
 
 ## Linux
-
-Nobody has used Swale by hand on Linux yet. Its tests run there, also one that saves, replaces and deletes made-up secrets with GNOME Keyring.
 
 - The keychain is the Secret Service of the desktop, such as GNOME Keyring or KWallet. While it is unlocked, it gives an item to **every program of the same person** on that desktop.
 - Without a Secret Service nothing is saved. Swale says so, and never writes the secret to a file instead.
