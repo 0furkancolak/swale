@@ -46,8 +46,6 @@ Passwörter bleiben im Schlüsselbund des Systems und werden nie in eine lesbare
 
 CockroachDB, TimescaleDB, Supabase, Neon, PlanetScale, Valkey und Dragonfly verbinden sich über die Engine, zu der sie kompatibel sind.
 
-Die Unterstützung für SQL Server, Cassandra, ScyllaDB, Elasticsearch und OpenSearch ist Beta.
-
 ## Installation
 
 Nach der Installation heißt die App einfach "Swale": `Swale.app` auf dem Mac, "Swale" im Startmenü von Windows und im Menü eines Linux-Desktops.
@@ -122,7 +120,7 @@ Unter Windows und Linux steht Ctrl an der Stelle von ⌘. Enter bestätigt nie e
 - SQL Server, MongoDB, Cassandra und ScyllaDB kennen keine schreibgeschützte Sitzung. Bei ihnen sowie bei Redis, Qdrant, Elasticsearch und OpenSearch sind Listen erlaubter Befehle der einzige Schutz neben den Rechten des Benutzers.
 - Unter Windows und Linux gibt das System ein gespeichertes Passwort ohne Rückfrage an jedes Programm derselben Person.
 - Rückgängig gibt es für PostgreSQL, MySQL und SQLite. Was ein Trigger anderswo geändert hat, kommt nicht zurück.
-- Sicherung, Wiederherstellung und das Zurückholen mancher gelöschter Objekte gibt es unter macOS und Linux. SSH-Tunnel unter Windows sind Beta.
+- Sicherung, Wiederherstellung und das Zurückholen mancher gelöschter Objekte gibt es unter macOS und Linux.
 
 Mehr in [docs/SAFETY.md](docs/SAFETY.md), [docs/WINDOWS.md](docs/WINDOWS.md) und [docs/LINUX.md](docs/LINUX.md) (auf Englisch).
 

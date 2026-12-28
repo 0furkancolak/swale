@@ -46,8 +46,6 @@ Parolalar sistemin anahtarlığında durur ve okunabilir bir dosyaya hiç yazıl
 
 CockroachDB, TimescaleDB, Supabase, Neon, PlanetScale, Valkey ve Dragonfly, uyumlu oldukları motor üzerinden bağlanır.
 
-SQL Server, Cassandra, ScyllaDB, Elasticsearch ve OpenSearch desteği betadır.
-
 ## Kurulum
 
 Kurulan uygulamanın adı kısaca "Swale" olarak görünür: Mac'te `Swale.app`, Windows'un Başlat menüsünde ve Linux masaüstünün menüsünde "Swale".
@@ -122,7 +120,7 @@ Veritabanını değiştirebilen her araçta olduğu gibi **önemli verilerin yed
 - SQL Server, MongoDB, Cassandra ve ScyllaDB'de salt okunur oturum yoktur. Onlarda ve Redis, Qdrant, Elasticsearch, OpenSearch bağlantılarında kullanıcının yetkileri dışındaki tek koruma izin verilen komutların listesidir.
 - Windows ve Linux'ta sistem, kayıtlı parolayı aynı kişinin bütün programlarına sormadan verir.
 - Geri alma PostgreSQL, MySQL ve SQLite içindir. Bir tetikleyicinin başka yerde yaptığı değişiklik geri gelmez.
-- Yedekleme, geri yükleme ve silinen bazı nesneleri geri alma macOS ve Linux'ta vardır. Windows'ta SSH tünelleri betadır.
+- Yedekleme, geri yükleme ve silinen bazı nesneleri geri alma macOS ve Linux'ta vardır.
 
 Devamı [docs/SAFETY.md](docs/SAFETY.md), [docs/WINDOWS.md](docs/WINDOWS.md) ve [docs/LINUX.md](docs/LINUX.md) dosyalarındadır (İngilizce).
 

@@ -49,7 +49,7 @@ Swale does not notice any of these yet.
 
 ## Good to know
 
-- SSH tunnels are beta on Windows. When a tunnel does not open, Swale stops waiting after 60 seconds.
+- When an SSH tunnel does not open, Swale stops waiting after 60 seconds.
 - PowerShell may swallow the `--` in the setup line of `swale mcp`. `cmd` does not.
 
 ## Missing
