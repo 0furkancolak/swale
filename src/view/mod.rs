@@ -57,6 +57,7 @@ mod structure;
 mod table_view;
 mod terminal;
 pub mod transfer;
+mod update_bar;
 mod value_editor;
 pub mod workbench;
 mod workspace;

@@ -8772,7 +8772,7 @@ dependencies = [
 
 [[package]]
 name = "swale"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "age",
  "alacritty_terminal",
@@ -8808,6 +8808,7 @@ dependencies = [
  "sha1 0.11.0",
  "sha2 0.11.3",
  "sqlformat",
+ "tempfile",
  "tiberius",
  "tokio",
  "tokio-native-tls",

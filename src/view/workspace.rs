@@ -32,6 +32,7 @@ use super::{
     requests::Requests,
     sidebar::relation_icon,
     table_view::TableView,
+    update_bar::{self, InstallAsked, UpdateBar},
     workbench::{Keeper, Recalled, Workbench, listen_to_tab_keys, tab_row},
 };
 use crate::{
@@ -107,6 +108,8 @@ pub struct Workspace {
     requests: Entity<Requests>,
     /// To a local database that was chosen in the quick search.
     logging_in: Task<()>,
+    updates: Entity<UpdateBar>,
+    _install_asked: Subscription,
 }
 
 impl Workspace {
@@ -175,6 +178,13 @@ impl Workspace {
         let keeper = cx.new(|cx| Keeper::new(store.folder(), cx));
         let (own, folder) = (cx.weak_entity(), store.folder());
         let requests = cx.new(|cx| Requests::new(own, folder, cx));
+        let updates = cx.new(|cx| UpdateBar::new(update_look(cx), cx));
+        let install_asked =
+            cx.subscribe_in(&updates, window, |workspace, _, _: &InstallAsked, window, cx| {
+                workspace.leave(window, cx, |workspace, _, cx| {
+                    workspace.updates.update(cx, UpdateBar::install_now)
+                });
+            });
         let mut workspace = Self {
             store,
             connections,
@@ -186,6 +196,8 @@ impl Workspace {
             local_databases: None,
             requests,
             logging_in: Task::ready(()),
+            updates,
+            _install_asked: install_asked,
         };
         workspace.open_last(window, cx);
         workspace
@@ -838,8 +850,23 @@ impl Workspace {
     }
 }
 
+/// The colours for the bar about updates.
+fn update_look(cx: &App) -> update_bar::Look {
+    let theme = cx.theme();
+    update_bar::Look {
+        background: theme.background,
+        border: theme.border,
+        text: theme.foreground,
+        accent: theme.primary,
+        accent_text: theme.primary_foreground,
+        hover: theme.muted,
+    }
+}
+
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let look = update_look(cx);
+        self.updates.update(cx, |bar, _| bar.set_look(look));
         let theme = cx.theme();
         v_flex()
             .size_full()
@@ -847,6 +874,7 @@ impl Render for Workspace {
             .text_color(theme.foreground)
             .child(div().flex_1().min_h_0().child(self.render_screen(window, cx)))
             .child(self.requests.clone())
+            .child(self.updates.clone())
     }
 }
 

@@ -35,6 +35,7 @@ Nafru Swale öffnet PostgreSQL ebenso wie Redis in einem Fenster. In einer Entwi
 - **Eine Ansicht für jede Art.** Ein Baum der Schlüssel für Redis, Dokumente für MongoDB und Qdrant.
 - **SSH-Tunnel.** Über das `ssh` Ihres Rechners, `~/.ssh/config`, der Agent und ProxyCommand funktionieren also weiter.
 - **Claude, Codex oder Cursor als Assistent, wenn Sie möchten.** Ask öffnet das Programm, das Sie schon nutzen, neben der Abfrage, mit Ihrem Abo, und es schreibt in die Abfragedatei. Ohne ein solches Programm genügt ein API-Schlüssel für Claude. Bevor es Zeilen einer Produktionsdatenbank liest, fragt es Sie, und nichts davon läuft von selbst. Ein lokaler MCP-Server kann anderen Clients die Struktur anbieten und ist standardmäßig aus.
+- **Aktualisierungen.** Das Fenster meldet eine neue Version und installiert sie, wenn Sie klicken. Unter Linux öffnet es die Download-Seite. Die tägliche Anfrage bei GitHub lässt sich in den Einstellungen abschalten.
 
 Passwörter bleiben im Schlüsselbund des Systems und werden nie in eine lesbare Datei geschrieben. [docs/SAFETY.md](docs/SAFETY.md) (auf Englisch) enthält alle Regeln und wovor Nafru Swale nicht schützen kann.
 

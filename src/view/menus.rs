@@ -15,6 +15,7 @@ use super::{
     palette::OpenPalette,
     settings::{open_data_settings, open_settings, open_shortcuts},
     table_view::{AddRow, DeleteRows, FilterRows, FindInRows, RedoEdit, SaveChanges, ShowRowForm, UndoEdit},
+    update_bar::{CHECKS_LABEL, ChangeUpdateChecks, LOOK_LABEL, LookForUpdate},
     workbench::{
         AskAssistant, CloseTab, ExplainAndRun, ExplainQuery, FormatQuery, GoToTab, NewQuery, NextTab,
         PreviousTab, ReopenTab, RunAll, SaveQuery, ShowHistory, ShowSaved, StopQuery, ToggleComment,
@@ -175,6 +176,9 @@ fn in_front_window(cx: &mut App, act: fn(&mut Window, &mut App)) {
 fn menus() -> [Menu; 7] {
     [
         Menu::new("Swale").items([
+            MenuItem::action(LOOK_LABEL, LookForUpdate),
+            MenuItem::action(CHECKS_LABEL, ChangeUpdateChecks),
+            MenuItem::separator(),
             MenuItem::action("Settings…", OpenSettings),
             MenuItem::separator(),
             MenuItem::os_submenu("Services", SystemMenuType::Services),

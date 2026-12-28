@@ -19,6 +19,10 @@
 - The middle mouse button closes a tab.
 - A connection opens faster on a distant server, because Swale asks for the databases, tables and functions at the same time.
 
+## 0.3.0
+
+- The window tells when a new version is out, and installs it when you click. The daily look can be turned off in the settings. Unsaved rows are asked about before the installation.
+
 ## 0.2.0
 
 - The licence is now Apache-2.0. Earlier versions stay under MIT.
