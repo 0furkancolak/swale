@@ -31,6 +31,7 @@ use super::{
     practice::{self as practice_dialogs, Answer, Created},
     sidebar::relation_icon,
     table_view::TableView,
+    update_bar::{self, InstallAsked, UpdateBar},
     workbench::{Keeper, Recalled, Workbench, listen_to_tab_keys, tab_row},
 };
 use crate::{
@@ -104,6 +105,8 @@ pub struct Workspace {
     local_databases: Option<Subscription>,
     /// To a local database that was chosen in the quick search.
     logging_in: Task<()>,
+    updates: Entity<UpdateBar>,
+    _install_asked: Subscription,
 }
 
 impl Workspace {
@@ -170,6 +173,13 @@ impl Workspace {
         let page = cx.new(|cx| ConnectionsPage::new(listed, window, cx));
         let page_events = cx.subscribe_in(&page, window, Self::on_page_event);
         let keeper = cx.new(|cx| Keeper::new(store.folder(), cx));
+        let updates = cx.new(|cx| UpdateBar::new(update_look(cx), cx));
+        let install_asked =
+            cx.subscribe_in(&updates, window, |workspace, _, _: &InstallAsked, window, cx| {
+                workspace.leave(window, cx, |workspace, _, cx| {
+                    workspace.updates.update(cx, UpdateBar::install_now)
+                });
+            });
         let mut workspace = Self {
             store,
             connections,
@@ -180,6 +190,8 @@ impl Workspace {
             _page_events: page_events,
             local_databases: None,
             logging_in: Task::ready(()),
+            updates,
+            _install_asked: install_asked,
         };
         workspace.open_last(window, cx);
         workspace
@@ -832,14 +844,30 @@ impl Workspace {
     }
 }
 
+/// The colours for the bar about updates.
+fn update_look(cx: &App) -> update_bar::Look {
+    let theme = cx.theme();
+    update_bar::Look {
+        background: theme.background,
+        border: theme.border,
+        text: theme.foreground,
+        accent: theme.primary,
+        accent_text: theme.primary_foreground,
+        hover: theme.muted,
+    }
+}
+
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let look = update_look(cx);
+        self.updates.update(cx, |bar, _| bar.set_look(look));
         let theme = cx.theme();
         v_flex()
             .size_full()
             .bg(theme.background)
             .text_color(theme.foreground)
             .child(div().flex_1().min_h_0().child(self.render_screen(window, cx)))
+            .child(self.updates.clone())
     }
 }
 

@@ -54,6 +54,7 @@ mod sql_colors;
 mod structure;
 mod table_view;
 pub mod transfer;
+mod update_bar;
 mod value_editor;
 pub mod workbench;
 mod workspace;

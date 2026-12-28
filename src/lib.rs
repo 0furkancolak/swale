@@ -34,5 +34,6 @@ pub mod theme;
 pub mod transfer;
 pub mod tunnel;
 pub mod undo;
+mod update;
 pub mod view;
 pub mod workbench;

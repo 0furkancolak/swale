@@ -15,10 +15,15 @@ use gpui_kit::{
     *,
 };
 
-use super::{claude_reach::ClaudeReach, menus::SHORTCUTS};
+use super::{
+    claude_reach::ClaudeReach,
+    menus::SHORTCUTS,
+    update_bar::{ChangeUpdateChecks, LOOK_LABEL, LookForUpdate},
+};
 use crate::{
     assistant::Model,
     settings::{self, Density, Settings},
+    update::choice::{self, Checks},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -95,7 +100,10 @@ impl Render for SettingsView {
         let settings = cx.global::<Settings>().clone();
         let page = v_flex().flex_1().min_w_0().h_full().overflow_y_scrollbar().id(self.page.label());
         let page = match self.page {
-            Page::General => page.child(row("Continue where I left off", session_switch(&settings), cx)),
+            Page::General => page
+                .child(row("Continue where I left off", session_switch(&settings), cx))
+                .child(row("Look for updates every day", update_switch(), cx))
+                .child(row("Updates", update_button(), cx)),
             Page::Appearance => page.child(row("Font size", font_size_menu(&settings), cx)).child(row(
                 "Table rows",
                 density_menu(&settings),
@@ -227,6 +235,22 @@ fn history_switch(settings: &Settings) -> impl IntoElement + use<> {
 fn session_switch(settings: &Settings) -> impl IntoElement + use<> {
     let is_on = settings.continues_last_session;
     switch("continue-session", is_on, |settings, is_on| settings.continues_last_session = is_on)
+}
+
+/// The bar about updates keeps this choice, in a file of its own.
+fn update_switch() -> impl IntoElement {
+    Switch::new("look-for-updates").small().checked(choice::read() == Checks::On).on_click(|_, window, cx| {
+        window.dispatch_action(Box::new(ChangeUpdateChecks), cx);
+        window.refresh();
+    })
+}
+
+/// The answer appears in the window, so the settings make room for it.
+fn update_button() -> impl IntoElement {
+    Button::new("look-for-update").outline().small().label(LOOK_LABEL).on_click(|_, window, cx| {
+        window.close_dialog(cx);
+        window.dispatch_action(Box::new(LookForUpdate), cx);
+    })
 }
 
 fn suggestions_switch(settings: &Settings) -> impl IntoElement + use<> {

@@ -39,3 +39,12 @@ Name: "{autoprograms}\Swale"; Filename: "{app}\swale.exe"
 
 [Run]
 Filename: "{app}\swale.exe"; Description: "{cm:LaunchProgram,Swale}"; Flags: nowait postinstall skipifsilent
+; Only an update from inside the program asks for this.
+Filename: "{app}\swale.exe"; Flags: nowait; Check: StartsAgain
+
+[Code]
+{ True for an update that the running program started. }
+function StartsAgain(): Boolean;
+begin
+  Result := ExpandConstant('{param:startagain|no}') = 'yes';
+end;

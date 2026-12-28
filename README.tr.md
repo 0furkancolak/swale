@@ -35,6 +35,7 @@ Nafru Swale, PostgreSQL'i de Redis'i de aynı pencerede açar. Her değişiklik,
 - **Her türe kendi görünümü.** Redis için anahtar ağacı, MongoDB ve Qdrant için belgeler.
 - **SSH tünelleri.** Bilgisayarınızdaki `ssh` kullanılır, bu yüzden `~/.ssh/config`, agent ve ProxyCommand çalışmaya devam eder.
 - **İsteğe bağlı yardımcı: Claude.** Kendi API anahtarınızla sorgu yazar, açıklar veya düzeltir. Satırları hiç görmez, yazdığı hiçbir şey kendiliğinden çalışmaz. Yerel bir MCP sunucusu yapıyı başka istemcilere sunabilir, varsayılan olarak kapalıdır.
+- **Güncelleme.** Yeni sürüm çıkınca pencere haber verir, tıkladığınızda indirip kurar. Linux'ta indirme sayfasını açar. GitHub'a günde bir bakar, bunu ayarlardan kapatabilirsiniz.
 
 Parolalar sistemin anahtarlığında durur ve okunabilir bir dosyaya hiç yazılmaz. Bütün kurallar ve Nafru Swale'in koruyamadığı durumlar [docs/SAFETY.md](docs/SAFETY.md) dosyasındadır (İngilizce).
 

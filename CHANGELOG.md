@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+- The window tells when a new version is out, and installs it when you click. The daily look can be turned off in the settings. Unsaved rows are asked about before the installation.
+
 ## 0.2.0
 
 - The licence is now Apache-2.0. Earlier versions stay under MIT.
