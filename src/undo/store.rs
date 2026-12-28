@@ -37,7 +37,7 @@ const UNFINISHED: &str = "unfinished";
 
 const GIGABYTE: u64 = 1024 * 1024 * 1024;
 /// Never written to, whatever the limit is.
-const STAYS_FREE: u64 = 10 * GIGABYTE;
+const STAYS_FREE: u64 = GIGABYTE;
 /// How often the free space is looked at again while writing.
 const BYTES_PER_LOOK: u64 = 64 * 1024 * 1024;
 
@@ -103,7 +103,7 @@ impl Entry {
             counts: RowCounts::default(),
             proposed_by: match &change.author {
                 Author::Person => "person".to_owned(),
-                Author::Assistant => "Claude".to_owned(),
+                Author::Assistant => "AI".to_owned(),
                 Author::Client(name) => format!("{}, over MCP", visible(name)),
             },
             state: State::Sent,

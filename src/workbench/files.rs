@@ -44,6 +44,11 @@ pub fn append(file: &Path, content: &str) -> Result<()> {
     writer.write_all(content.as_bytes()).with_context(could_not_write)
 }
 
+pub fn rename(from: &Path, to: &Path) -> Result<()> {
+    make_folder_of(to)?;
+    fs::rename(from, to).with_context(|| format!("Could not rename {}", from.display()))
+}
+
 /// Fine when there is no such file.
 pub fn remove(file: &Path) -> Result<()> {
     match fs::remove_file(file) {

@@ -2,6 +2,7 @@
 
 mod answer;
 mod chart;
+mod files;
 mod keeper;
 mod margin;
 mod origin;
@@ -38,7 +39,7 @@ use gpui_kit::{
 use super::{
     browser::ConnectionLost,
     diagram::DiagramScreen,
-    grid::OpenReference,
+    grid::{OpenReference, WriteStatement},
     menus::key,
     parts::{message, retry_button},
     sidebar::{object_icon, relation_icon},
@@ -55,9 +56,11 @@ use crate::{
     workbench::{
         history::History,
         intent::is_query,
+        saved::SavedQueries,
         session::{RememberedTable, SavedTab, SavedTabs, SavedTree, TableLook, TableName},
     },
 };
+use files::{FileEvent, QueryFiles};
 pub use keeper::Keeper;
 use origin::Origin;
 use query_tab::QueryEvent;
@@ -229,6 +232,9 @@ pub struct Workbench {
     first_page: Option<Tool>,
     focus: FocusHandle,
     scroll: ScrollHandle,
+    /// Shared by all queries.
+    files: Entity<QueryFiles>,
+    _file_events: Option<Subscription>,
 }
 
 impl EventEmitter<ServerNeeded> for Workbench {}
@@ -244,6 +250,7 @@ impl Focusable for Workbench {
 
 impl Workbench {
     pub fn new(data_folder: PathBuf, connection_id: String, home: String, cx: &mut Context<Self>) -> Self {
+        let files = cx.new(|_| QueryFiles::new(&data_folder));
         Self {
             data_folder,
             connection_id,
@@ -259,6 +266,8 @@ impl Workbench {
             first_page: None,
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
+            files,
+            _file_events: None,
         }
     }
 
@@ -604,6 +613,14 @@ impl Workbench {
                         workbench.open_filtered(table, filter, window, cx);
                     },
                 ));
+                let written_in = tab.database.clone();
+                events.push(cx.subscribe_in(
+                    &view,
+                    window,
+                    move |workbench, _, statement: &WriteStatement, window, cx| {
+                        workbench.open_text(&written_in, statement.0.clone(), window, cx);
+                    },
+                ));
                 let (data, _) = self.sides(server);
                 *data = Some(OpenView { view, _events: events });
             }
@@ -676,9 +693,14 @@ impl Workbench {
             connection_id: self.connection_id.clone(),
             database: database.to_owned(),
         };
+        // Here, because only now there is a window.
+        let on_file_event = Self::on_file_event;
+        let shared = self.files.clone();
+        self._file_events.get_or_insert_with(|| cx.subscribe_in(&shared, window, on_file_event));
+        let files = shared.clone();
         let view = cx.new(|cx| {
             let origin = Origin::of_other_text(&query.text, query.is_claudes, cx);
-            let mut tab = QueryTab::new(place, query.text, origin, query.number, schema, window, cx);
+            let mut tab = QueryTab::new(place, query.text, origin, query.number, schema, files, window, cx);
             if let Some(name) = query.saved_as {
                 tab.restore_saved_name(name, cx);
             }
@@ -711,11 +733,61 @@ impl Workbench {
                 cx.emit(TabsChanged);
                 cx.notify();
             }
+            QueryEvent::FileChanged => view.update(cx, |query, cx| query.take_text_of_file(window, cx)),
             QueryEvent::OpenText { text, saved_as } => {
                 let query =
                     QueryText { text: text.clone(), saved_as: saved_as.clone(), ..QueryText::default() };
                 self.push(&database, About::Query(query), window, cx);
             }
+        }
+    }
+
+    fn on_file_event(
+        &mut self,
+        _: &Entity<QueryFiles>,
+        event: &FileEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            FileEvent::New => self.new_query(&self.current_database().to_owned(), window, cx),
+            FileEvent::Open(name) => self.open_file(name, window, cx),
+            FileEvent::Renamed { from, to } => {
+                for tab in &mut self.tabs {
+                    if let Some(query) = tab.query() {
+                        query.update(cx, |query, cx| query.rename_saved(from, to, cx));
+                    }
+                    if let About::Query(QueryText { saved_as: Some(name), .. }) = &mut tab.about
+                        && name == from
+                    {
+                        name.clone_from(to);
+                    }
+                }
+                cx.notify();
+            }
+        }
+    }
+
+    /// The tab that has the file, or else a new one.
+    fn open_file(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let database = self.current_database().to_owned();
+        let shows_it = |tab: &Tab| match (&tab.about, tab.query()) {
+            _ if tab.database != database => false,
+            (_, Some(query)) => query.read(cx).saved_as() == Some(name),
+            (About::Query(query), None) => query.saved_as.as_deref() == Some(name),
+            _ => false,
+        };
+        if let Some(index) = self.tabs.iter().position(shows_it) {
+            self.show(index, window, cx);
+            return self.scroll.scroll_to_item(index);
+        }
+        match SavedQueries::in_data_folder(&self.data_folder).read(name) {
+            Ok(text) => {
+                let query =
+                    QueryText { text: text.into(), saved_as: Some(name.to_owned()), ..QueryText::default() };
+                self.push(&database, About::Query(query), window, cx);
+            }
+            Err(error) => window.push_notification(Notification::error(format!("{error:#}")), cx),
         }
     }
 

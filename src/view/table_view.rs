@@ -28,7 +28,9 @@ use super::{
     filter_field::{FilterField, FilterSubmitted},
     find_rows::FindRows,
     format::{format_changes, format_row_count, group_thousands},
-    grid::{FilterBy, Grid, OpenReference, command, data_table, new_grid_state, replace_grid},
+    grid::{
+        FilterBy, Grid, OpenReference, WriteStatement, command, data_table, new_grid_state, replace_grid,
+    },
     grid_menu::{fill_columns_menu, grid_scope},
     key_tree::ShowPrefix,
     keys::{ReloadPage, UndoChange},
@@ -104,12 +106,13 @@ pub struct TableView {
     header_slot: Option<AnyView>,
     _references: Option<Task<()>>,
     _partition_key: Option<Task<()>>,
-    _subscriptions: [Subscription; 6],
+    _subscriptions: [Subscription; 7],
 }
 
 impl EventEmitter<ConnectionLost> for TableView {}
 /// Whoever shows the tables opens the other one, with this filter.
 impl EventEmitter<OpenReference> for TableView {}
+impl EventEmitter<WriteStatement> for TableView {}
 
 impl TableView {
     pub fn new(
@@ -144,6 +147,7 @@ impl TableView {
                 cx.notify();
             }),
             cx.subscribe(&grid, |_, _, reference: &OpenReference, cx| cx.emit(reference.clone())),
+            cx.subscribe(&grid, |_, _, statement: &WriteStatement, cx| cx.emit(statement.clone())),
             cx.subscribe_in(&grid, window, |_, grid, event, window, cx| match event {
                 TableEvent::DoubleClickedCell(row, place) => {
                     grid.update(cx, |table, cx| {
@@ -155,10 +159,6 @@ impl TableView {
                 // What was said about another cell is read by now.
                 TableEvent::SelectCell(..) => {
                     grid.update(cx, |table, _| table.delegate_mut().editing.notice = None);
-                }
-                TableEvent::ColumnWidthsChanged(widths) => {
-                    grid.update(cx, |table, _| table.delegate_mut().set_column_widths(widths));
-                    cx.notify();
                 }
                 _ => {}
             }),
@@ -296,7 +296,7 @@ impl TableView {
                 self.filter.update(cx, |filter, cx| filter.set_columns(known, cx));
                 let columns = filter_columns(self.server.engine(), &table, &access);
                 self.column_filters.update(cx, |picked, cx| picked.set_columns(columns, cx));
-                let mut grid = Grid::of_table(self.server.clone(), table, access, page);
+                let mut grid = Grid::of_table(self.server.clone(), table, access, page, cx);
                 let look = &self.first_look;
                 grid.restore(selection, filters, look.column_widths.clone(), look.columns.clone());
                 replace_grid(&self.grid, grid, cx);

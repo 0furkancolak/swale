@@ -1,19 +1,25 @@
 //! One query tab: the editor, what runs, and what came back.
 
-use std::{collections::VecDeque, ops::Range, rc::Rc, sync::Arc, time::Instant};
+use std::{
+    collections::VecDeque,
+    ops::Range,
+    rc::Rc,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
-use anyhow::anyhow;
+use anyhow::{Context as _, anyhow};
 use gpui_kit::{
     assets::IconName,
     component::{
         ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, WindowExt as _,
         button::{Button, ButtonVariant, ButtonVariants as _},
         h_flex,
-        input::{Editor, EditorState, Enter, IndentInline, Input, InputEvent, InputState, TabSize},
+        input::{Editor, EditorState, Enter, IndentInline, InputEvent, TabSize},
         label::Label,
         menu::DropdownMenu as _,
         notification::Notification,
-        resizable::{resizable_panel, v_resizable},
+        resizable::{h_resizable, resizable_panel, v_resizable},
         tab::{Tab as TabHead, TabBar},
         v_flex,
     },
@@ -24,22 +30,27 @@ use super::{
     Place,
     answer::{Answer, Shown},
     chart::ChartView,
-    dialog_button,
+    files::{QueryFiles, ask_for_name, confirm_deleting},
     margin::{self, RunMargin},
     origin::Origin,
     parameters::{Filled, Parameters},
     pick::{Pick, PickList},
-    review::review,
+    review::{review, review_all},
 };
 use crate::{
-    assistant::Question,
+    assistant::{
+        Question,
+        program::{self, Agent},
+        session::Session,
+    },
     db::{Engine, QueryResult, Server, edit::Changed},
-    guard::{Approval, Author, NeedsApproval},
+    guard::{Approval, Approvals, Author, Class, NeedsApproval, classify},
     runtime,
-    schema::Schema,
+    schema::{Schema, read_schema},
     settings::Settings,
     theme,
     view::{
+        approval,
         ask_bar::{AskBar, Requested, Written},
         completion::Completion,
         export_button::{ExportButton, ExportRows},
@@ -47,7 +58,9 @@ use crate::{
         grid::{Grid, new_grid_state, replace_grid},
         menus::key,
         parts::bar,
+        settings,
         sql_colors::color_sql,
+        terminal::TerminalView,
     },
     workbench::{
         edit,
@@ -66,6 +79,8 @@ const MIN_ROWS_EACH: usize = 100;
 /// A pasted script has no use for a tab per statement beyond this.
 const MAX_STATEMENTS: usize = 200;
 const KEY_CONTEXT: &str = "SwaleQuery";
+/// How often the file is looked at while Claude is open.
+const LOOK_EVERY: Duration = Duration::from_millis(500);
 
 actions!(
     swale,
@@ -109,6 +124,8 @@ pub enum QueryEvent {
     DataChanged,
     /// The text or the name.
     Changed,
+    /// Claude wrote the file, and nothing in the editor is lost by showing it.
+    FileChanged,
     /// Belongs in a tab of its own.
     OpenText {
         text: SharedString,
@@ -140,6 +157,8 @@ struct Job {
 
 struct Run {
     waiting: VecDeque<Job>,
+    /// For the statements that change data, after one review of them all.
+    approvals: Approvals,
     rows_each: usize,
     is_stopping: bool,
     _task: Task<()>,
@@ -154,6 +173,15 @@ struct Paused {
     _opening: Task<()>,
 }
 
+/// Claude Code, Codex or Cursor beside the query. Dropping it ends the program.
+struct OpenClaude {
+    agent: Agent,
+    view: Entity<TerminalView>,
+    session: Session,
+    _changes: Subscription,
+    _looking: Task<()>,
+}
+
 pub struct QueryTab {
     place: Place,
     number: usize,
@@ -165,6 +193,12 @@ pub struct QueryTab {
     ask_bar: Entity<AskBar>,
     /// The name among the saved queries, and the text as it is there.
     saved: Option<(String, SharedString)>,
+    files: Entity<QueryFiles>,
+    claude: Option<OpenClaude>,
+    /// Until Claude is open.
+    _opening_claude: Task<()>,
+    /// What Claude wrote into the file while the person changed the query too.
+    other_text: Option<SharedString>,
     answers: Vec<Answer>,
     current_answer: usize,
     run: Option<Run>,
@@ -190,6 +224,7 @@ impl QueryTab {
         origin: Origin,
         number: usize,
         schema: Arc<Schema>,
+        files: Entity<QueryFiles>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -222,7 +257,9 @@ impl QueryTab {
             cx.subscribe_in(&parameters, window, |tab, _, _: &Filled, window, cx| {
                 tab.run_current(window, cx)
             }),
-            cx.subscribe(&ask_bar, |tab, _, Requested(request), cx| tab.ask(request.clone(), cx)),
+            cx.subscribe_in(&ask_bar, window, |tab, _, Requested(request), window, cx| {
+                tab.ask(request.clone(), window, cx)
+            }),
             cx.subscribe_in(&ask_bar, window, |tab, _, Written(query), window, cx| {
                 // An edit like any other, so undo brings back what was there.
                 tab.text.update(cx, |text, cx| text.replace_all(query.clone(), window, cx));
@@ -241,6 +278,10 @@ impl QueryTab {
             parameters,
             ask_bar,
             saved: None,
+            files,
+            claude: None,
+            _opening_claude: Task::ready(()),
+            other_text: None,
             answers: Vec::new(),
             current_answer: 0,
             run: None,
@@ -302,6 +343,7 @@ impl QueryTab {
     }
 
     pub fn focus_assistant(&self, window: &mut Window, cx: &mut App) {
+        self.ask_bar.update(cx, |bar, cx| bar.read_choices(cx));
         self.ask_bar.read(cx).focus_handle(cx).focus(window, cx);
     }
 
@@ -354,21 +396,158 @@ impl QueryTab {
     // Claude
 
     /// Asks about the query in the editor and the error it gave.
-    fn ask(&mut self, request: String, cx: &mut Context<Self>) {
+    fn ask(&mut self, request: String, window: &mut Window, cx: &mut Context<Self>) {
         let failed = self.answers.get(self.current_answer).and_then(|answer| match &answer.shown {
-            Shown::Failed(error) => Some(error.clone()),
+            // Of several statements, only one failed.
+            Shown::Failed(error) => Some(match self.statements.len() {
+                0 | 1 => error.clone(),
+                _ => format!("{error}\n\nIt was about this statement:\n{}", answer.statement),
+            }),
             _ => None,
         });
         let query = self.text(cx).trim().to_owned();
-        self.ask_bar.update(cx, |bar, cx| bar.ask(Question { request, query, query_error: failed }, cx));
+        let question = Question { request, query, query_error: failed };
+        if program::chosen().is_some() {
+            self.ask_bar.update(cx, |bar, cx| bar.set_request("", window, cx));
+            return self.open_claude(Some(question), window, cx);
+        }
+        self.ask_bar.update(cx, |bar, cx| bar.ask(question, cx));
     }
 
     /// For a question that is not about the query in the editor.
     pub fn ask_about(&mut self, request: String, window: &mut Window, cx: &mut Context<Self>) {
+        let question = Question { request, query: String::new(), query_error: None };
+        if program::chosen().is_some() {
+            return self.open_claude(Some(question), window, cx);
+        }
         self.ask_bar.update(cx, |bar, cx| {
-            bar.set_request(&request, window, cx);
-            bar.ask(Question { request, query: String::new(), query_error: None }, cx);
+            bar.set_request(&question.request, window, cx);
+            bar.ask(question, cx);
         });
+    }
+
+    /// Opens the chosen program beside the query, on its file. When it is open, it gets the question there.
+    fn open_claude(&mut self, question: Option<Question>, window: &mut Window, cx: &mut Context<Self>) {
+        let file = match self.save_for_claude(cx) {
+            Ok(file) => file,
+            Err(error) => return window.push_notification(Notification::error(format!("{error:#}")), cx),
+        };
+        if let Some(claude) = self
+            .claude
+            .as_ref()
+            .filter(|claude| Some(claude.agent) == program::chosen() && !claude.view.read(cx).has_ended())
+        {
+            let asked = question.map_or(Ok(()), |question| {
+                claude.session.ask(&file, &question).map(|prompt| claude.view.read(cx).send(&prompt))
+            });
+            if let Err(error) = asked {
+                window.push_notification(Notification::error(format!("{error:#}")), cx);
+            }
+            return claude.view.focus_handle(cx).focus(window, cx);
+        }
+        self.claude = None;
+        let server = self.place.server.clone();
+        // Read each time, so that a table made a minute ago is known.
+        let schema = runtime::spawn_while_wanted(cx, async move { read_schema(&server).await });
+        self._opening_claude = cx.spawn_in(window, async move |tab, cx| {
+            let schema = schema.await;
+            _ = tab.update_in(cx, |tab, window, cx| {
+                let started = schema.and_then(|schema| tab.start_claude(&schema, &file, question, cx));
+                match started {
+                    Ok(view) => view.focus_handle(cx).focus(window, cx),
+                    Err(error) => window.push_notification(Notification::error(format!("{error:#}")), cx),
+                }
+                cx.notify();
+            });
+        });
+        cx.notify();
+    }
+
+    fn start_claude(
+        &mut self,
+        schema: &Schema,
+        file: &str,
+        question: Option<Question>,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<Entity<TerminalView>> {
+        let agent = program::chosen().context("No program was found to ask")?;
+        let program = agent.path().with_context(|| agent.not_found())?;
+        let place = approval::place_of(&self.place.server, cx).context("This connection is gone")?;
+        let session = Session::new(self.saved_queries().folder(), &place.connection.id, &place.database);
+        session.describe(self.engine(), &schema.describe())?;
+        let prompt = question.map(|question| session.ask(file, &question)).transpose()?;
+        let view = TerminalView::start(session.program(agent, &program, prompt)?, cx)?;
+        let looking = cx.spawn(async move |tab, cx| {
+            loop {
+                cx.background_executor().timer(LOOK_EVERY).await;
+                let Ok(Some(read)) = tab.update(cx, |tab, cx| {
+                    tab.files.update(cx, |files, cx| files.reload(cx));
+                    let (saved, name) = (tab.saved_queries(), tab.saved_as()?.to_owned());
+                    Some(runtime::spawn_blocking(cx, move || Ok((saved.read(&name)?, name))))
+                }) else {
+                    return;
+                };
+                // It can be gone for a moment while another program writes it.
+                let Ok((text, name)) = read.await else { continue };
+                let shown = tab.update(cx, |tab, cx| tab.on_file_read(&name, text.into(), cx));
+                if shown.is_err() {
+                    return;
+                }
+            }
+        });
+        self.claude = Some(OpenClaude {
+            agent,
+            _changes: cx.observe(&view, |_, _, cx| cx.notify()),
+            view: view.clone(),
+            session,
+            _looking: looking,
+        });
+        Ok(view)
+    }
+
+    /// Claude works on the file, so that has to hold what the person sees. Gives its name in the folder.
+    fn save_for_claude(&mut self, cx: &mut Context<Self>) -> anyhow::Result<String> {
+        let name = match self.saved_as() {
+            Some(name) => name.to_owned(),
+            None => self.saved_queries().free_name(&title(self.number, None))?,
+        };
+        let text = self.text(cx);
+        if self.saved.as_ref().is_none_or(|(_, saved_text)| *saved_text != text) {
+            self.save_as(&name, cx)?;
+        }
+        Ok(format!("{name}.sql"))
+    }
+
+    fn on_file_read(&mut self, name: &str, text: SharedString, cx: &mut Context<Self>) {
+        let shown = self.text(cx);
+        // Saved under another name, or saved meanwhile, or as it was.
+        let Some((_, saved_text)) = self.saved.as_mut().filter(|(saved_as, _)| saved_as == name) else {
+            return;
+        };
+        if *saved_text == text {
+            return;
+        }
+        let was_changed = shown != *saved_text;
+        *saved_text = text.clone();
+        self.other_text = (shown != text).then_some(text);
+        if !was_changed {
+            cx.emit(QueryEvent::FileChanged);
+        }
+        cx.notify();
+    }
+
+    /// Shows what is in the file. An edit like any other, so undo brings back what was there.
+    pub fn take_text_of_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(text) = self.other_text.take() else { return };
+        self.origin = Origin::claude_wrote(text.to_string(), cx);
+        self.text.update(cx, |editor, cx| editor.replace_all(text, window, cx));
+        self.on_text_change(window, cx);
+    }
+
+    fn close_claude(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.claude = None;
+        self.focus(window, cx);
+        cx.notify();
     }
 
     // Running
@@ -461,7 +640,8 @@ impl QueryTab {
         let rows_each = (MAX_ROWS / waiting.len()).max(MIN_ROWS_EACH);
         self.answers.extend(statements.into_iter().map(Answer::waiting));
         self.paused = None;
-        self.run = Some(Run { waiting, rows_each, is_stopping: false, _task: Task::ready(()) });
+        let approvals = Approvals::default();
+        self.run = Some(Run { waiting, approvals, rows_each, is_stopping: false, _task: Task::ready(()) });
         self.run_next(window, cx);
     }
 
@@ -471,7 +651,8 @@ impl QueryTab {
             self.run = None;
             return cx.notify();
         };
-        self.run_job(job, Permission::ReadOnly, window, cx);
+        let approval = run.approvals.next_for(&job.statement);
+        self.run_job(job, approval.map_or(Permission::ReadOnly, Permission::ChangeData), window, cx);
     }
 
     fn run_job(&mut self, job: Job, permission: Permission, window: &mut Window, cx: &mut Context<Self>) {
@@ -516,19 +697,35 @@ impl QueryTab {
 
     fn open_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let server = self.place.server.clone();
+        let engine = self.engine();
         let Some(paused) = &mut self.paused else { return };
-        let statement = paused.job.statement.clone();
-        let author = if self.origin.is_claude(&statement) { Author::Assistant } else { Author::Person };
+        let mut statements = vec![paused.job.statement.clone()];
+        // On a development database each goes on by itself. Its undo then knows what the ones before it did.
+        if !approval::place_of(&server, cx).is_some_and(|place| place.is_development()) {
+            let waiting = paused.waiting.iter().filter(|job| job.values.is_empty());
+            let changing = waiting.filter(|job| classify(engine, &job.statement) != Class::Reads);
+            statements.extend(changing.map(|job| job.statement.clone()));
+        }
+        let is_claudes = statements.iter().any(|statement| self.origin.is_claude(statement));
+        let author = if is_claudes { Author::Assistant } else { Author::Person };
         let tab = cx.entity().downgrade();
-        paused._opening = review(statement, author, server, window, cx, move |approval, window, cx| {
-            _ = tab.update(cx, |tab, cx| tab.go_on(approval, window, cx));
-        });
+        let go_on = move |approvals, window: &mut Window, cx: &mut App| {
+            _ = tab.update(cx, |tab, cx| tab.go_on(approvals, window, cx));
+        };
+        paused._opening = if statements.len() > 1 {
+            review_all(statements, author, server, window, cx, go_on)
+        } else {
+            review(statements.remove(0), author, server, window, cx, move |approval, window, cx| {
+                go_on(Approvals::one(approval), window, cx);
+            })
+        };
     }
 
-    /// The approval is for the statement of the paused run. `Server` sends what was approved, and nothing else.
-    fn go_on(&mut self, approval: Approval, window: &mut Window, cx: &mut Context<Self>) {
+    /// The first approval is for the statement of the paused run. `Server` sends what was approved, and nothing else.
+    fn go_on(&mut self, mut approvals: Approvals, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Paused { job, waiting, rows_each, .. }) = self.paused.take() else { return };
-        self.run = Some(Run { waiting, rows_each, is_stopping: false, _task: Task::ready(()) });
+        let Some(approval) = approvals.next_for(&job.statement) else { return };
+        self.run = Some(Run { waiting, approvals, rows_each, is_stopping: false, _task: Task::ready(()) });
         self.run_job(job, Permission::ChangeData(approval), window, cx);
     }
 
@@ -566,7 +763,7 @@ impl QueryTab {
                 let rows = format_row_count(result.rows.len(), result.is_cut, None);
                 status = format!("{rows} in {milliseconds} ms");
                 let grid = cx.new(|cx| new_grid_state(window, cx));
-                replace_grid(&grid, Grid::of_result(result), cx);
+                replace_grid(&grid, Grid::of_result(result, cx), cx);
                 let export = cx.new(|_| ExportButton::new(grid.clone(), "query".into()));
                 Shown::Rows { grid, chart: None, export }
             }
@@ -721,8 +918,19 @@ impl QueryTab {
     /// Says that the text is the one saved under this name.
     pub fn set_saved_name(&mut self, name: String, cx: &mut Context<Self>) {
         self.saved = Some((name, self.text(cx)));
+        self.other_text = None;
+        self.files.update(cx, |files, cx| files.reload(cx));
         cx.emit(QueryEvent::Changed);
         cx.notify();
+    }
+
+    /// Its file has another name now.
+    pub fn rename_saved(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
+        if let Some((name, _)) = self.saved.as_mut().filter(|(name, _)| name == from) {
+            *name = to.to_owned();
+            cx.emit(QueryEvent::Changed);
+            cx.notify();
+        }
     }
 
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -750,34 +958,9 @@ impl QueryTab {
     }
 
     fn ask_for_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder("Folder/Name"));
         let tab = cx.entity().downgrade();
-        let error = cx.new(|_| String::new());
-        let needs_focus = std::cell::Cell::new(true);
-        window.open_dialog(cx, move |dialog, window, cx| {
-            if needs_focus.replace(false) {
-                name.focus_handle(cx).focus(window, cx);
-            }
-            let (tab, typed, shown_error) = (tab.clone(), name.clone(), error.clone());
-            let error_line = Some(error.read(cx).clone()).filter(|error| !error.is_empty());
-            let error_line =
-                error_line.map(|error| div().text_sm().text_color(cx.theme().danger).child(error));
-            let field = Input::new(&name).id("query-name").aria_label("Name");
-            dialog
-                .title("Save query")
-                .w(px(420.))
-                .child(v_flex().gap_2().child(field).children(error_line))
-                .footer(dialog_button("save-query", "Save"))
-                .on_ok(move |_, _, cx| {
-                    let name = typed.read(cx).value().trim().to_owned();
-                    let saved = tab.update(cx, |tab, cx| tab.save_as_new(&name, cx));
-                    let Ok(Err(problem)) = saved else { return true };
-                    shown_error.update(cx, |error, cx| {
-                        *error = format!("{problem:#}");
-                        cx.notify();
-                    });
-                    false
-                })
+        ask_for_name("Save query", "Save", String::new(), window, cx, move |name, cx| {
+            tab.update(cx, |tab, cx| tab.save_as_new(name, cx)).unwrap_or(Ok(()))
         });
     }
 
@@ -792,12 +975,12 @@ impl QueryTab {
             let name = query.name.to_lowercase();
             text.to_lowercase().split_whitespace().all(|word| name.contains(word))
         };
-        let folder_of_all = saved.clone();
+        let files = self.files.clone();
         let describe = move |query: &SavedQuery| {
             let (folder, name) = query.name.rsplit_once('/').unwrap_or(("", &query.name));
-            let (deleted, saved) = (query.name.clone(), folder_of_all.clone());
+            let (deleted, files) = (query.name.clone(), files.clone());
             let delete = Rc::new(move |_: &mut Window, _: &mut App| {
-                let (name, saved) = (deleted.clone(), saved.clone());
+                let (name, files) = (deleted.clone(), files.clone());
                 Button::new(SharedString::from(format!("delete-{name}")))
                     .ghost()
                     .xsmall()
@@ -806,7 +989,7 @@ impl QueryTab {
                     .on_click(move |_, window, cx| {
                         cx.stop_propagation();
                         window.close_dialog(cx);
-                        confirm_deleting(name.clone(), saved.clone(), window, cx);
+                        confirm_deleting(name.clone(), files.clone(), window, cx);
                     })
                     .into_any_element()
             });
@@ -920,12 +1103,16 @@ impl QueryTab {
                 .tooltip_with_action("How the server would run it", &ExplainQuery, Some(KEY_CONTEXT))
                 .on_click(cx.listener(|tab, _, window, cx| tab.explain(Measure::Estimate, window, cx)))
         });
-        let saved = Button::new("saved-queries")
+        let shows_files = cx.global::<Settings>().shows_query_files;
+        let files = Button::new("toggle-query-files")
             .ghost()
             .small()
-            .label("Saved")
-            .tooltip_with_action("Saved queries", &ShowSaved, Some(KEY_CONTEXT))
-            .on_click(cx.listener(|tab, _, window, cx| tab.show_saved(window, cx)));
+            .label("Files")
+            .selected(shows_files)
+            .tooltip(if shows_files { "Hide the query files" } else { "Show the query files" })
+            .on_click(move |_, window, cx| {
+                settings::change(|all| all.shows_query_files = !shows_files, window, cx);
+            });
         let history = Button::new("query-history")
             .ghost()
             .small()
@@ -938,7 +1125,7 @@ impl QueryTab {
             .child(run_all)
             .children(explain)
             .child(div().flex_1())
-            .child(saved)
+            .child(files)
             .child(history)
             .child(self.render_save(cx))
             .children(self.engine().speaks_sql().then(|| self.render_menu(cx)))
@@ -1037,10 +1224,11 @@ impl QueryTab {
                 }))
         });
         let fix = Button::new("fix-query")
-            .outline()
+            .primary()
             .small()
-            .label("Fix with Claude")
-            .on_click(cx.listener(|tab, _, _, cx| tab.ask("Fix this query.".into(), cx)));
+            .label("Fix with AI")
+            .tooltip("Sends the query and this error")
+            .on_click(cx.listener(|tab, _, window, cx| tab.ask("Fix this query.".into(), window, cx)));
         let review = Button::new("run-and-change")
             .outline()
             .small()
@@ -1059,6 +1247,67 @@ impl QueryTab {
             .bg(theme::well())
             .children(strip)
             .child(div().flex_1().min_h_0().children(current))
+    }
+
+    /// The person and Claude changed the query at the same time. Nothing is lost until the person chooses.
+    fn render_choice(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        self.other_text.as_ref()?;
+        let take = Button::new("take-text-of-file")
+            .outline()
+            .small()
+            .label("Show the new text")
+            .on_click(cx.listener(|tab, _, window, cx| tab.take_text_of_file(window, cx)));
+        let keep = Button::new("keep-own-text").ghost().small().label("Keep mine").on_click(cx.listener(
+            |tab, _, window, cx| {
+                tab.other_text = None;
+                tab.save(window, cx);
+            },
+        ));
+        let text = "This query was changed in its file while you changed it here.";
+        Some(bar(cx).child(div().flex_1().min_w_0().truncate().child(text)).child(take).child(keep))
+    }
+
+    fn render_claude(&self, claude: &OpenClaude, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let again = claude.view.read(cx).has_ended().then(|| {
+            Button::new("restart-claude")
+                .outline()
+                .small()
+                .label("Start again")
+                .on_click(cx.listener(|tab, _, window, cx| tab.open_claude(None, window, cx)))
+        });
+        let close = Button::new("close-claude")
+            .ghost()
+            .small()
+            .icon(IconName::Close)
+            .tooltip(format!("End {}", claude.agent.name()))
+            .on_click(cx.listener(|tab, _, window, cx| tab.close_claude(window, cx)));
+        v_flex()
+            .id("claude")
+            .size_full()
+            .child(bar(cx).child(div().flex_1().child(claude.agent.name())).children(again).child(close))
+            .child(div().flex_1().min_h_0().child(claude.view.clone()))
+    }
+
+    /// Beside the query: its files, and Claude under them.
+    fn render_side(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let shows_files = cx.global::<Settings>().shows_query_files;
+        let claude = self.claude.as_ref().map(|claude| self.render_claude(claude, cx).into_any_element());
+        self.files.update(cx, |files, _| files.set_current(self.saved_as(), self.number));
+        match (shows_files, claude) {
+            (true, Some(claude)) => Some(
+                v_resizable("query-side")
+                    .child(
+                        resizable_panel()
+                            .size(px(180.))
+                            .size_range(px(80.)..px(600.))
+                            .child(self.files.clone()),
+                    )
+                    .child(resizable_panel().child(claude))
+                    .into_any_element(),
+            ),
+            (true, None) => Some(self.files.clone().into_any_element()),
+            (false, claude) => claude,
+        }
     }
 
     fn render_margin(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -1122,24 +1371,6 @@ fn describe_entry(entry: &Entry, now: u64) -> Pick {
     }
 }
 
-fn confirm_deleting(name: String, saved: SavedQueries, window: &mut Window, cx: &mut App) {
-    window.open_alert_dialog(cx, move |alert, _, _| {
-        let (deleted, saved) = (name.clone(), saved.clone());
-        alert
-            .title(format!("Delete {name}?"))
-            .description("The file is deleted too.")
-            .show_cancel(true)
-            .ok_text("Delete")
-            .ok_variant(ButtonVariant::Danger)
-            .on_ok(move |_, window, cx| {
-                if let Err(error) = saved.delete(&deleted) {
-                    window.push_notification(Notification::error(format!("{error:#}")), cx);
-                }
-                true
-            })
-    });
-}
-
 /// As one edit, so one undo takes it back.
 fn replace_range(
     editor: &mut EditorState,
@@ -1179,12 +1410,16 @@ impl Render for QueryTab {
             .min_h_0()
             .child(div().size_full().pl(margin::WIDTH).child(editor))
             .child(self.render_margin(cx));
-        let written =
-            v_flex().size_full().child(editor).child(self.parameters.clone()).child(self.render_toolbar(cx));
+        let written = v_flex()
+            .size_full()
+            .children(self.render_choice(cx))
+            .child(editor)
+            .child(self.parameters.clone())
+            .child(self.render_toolbar(cx));
         let panes = v_resizable("query-panes")
             .child(resizable_panel().size(px(220.)).size_range(px(120.)..px(640.)).child(written))
             .child(resizable_panel().child(self.render_answers(cx)));
-        v_flex()
+        let query = v_flex()
             .size_full()
             .key_context(KEY_CONTEXT)
             .capture_action(cx.listener(Self::on_tab))
@@ -1204,6 +1439,14 @@ impl Render for QueryTab {
             .on_action(cx.listener(|tab, _: &ShowHistory, window, cx| tab.show_history(window, cx)))
             .on_action(cx.listener(|tab, _: &ShowSaved, window, cx| tab.show_saved(window, cx)))
             .child(self.ask_bar.clone())
-            .child(div().flex_1().min_h_0().child(panes))
+            .child(div().flex_1().min_h_0().child(panes));
+        // Each width is remembered on its own. A terminal needs more room than a list.
+        let (id, width) =
+            if self.claude.is_some() { ("query-and-claude", 480.) } else { ("query-and-files", 220.) };
+        let side = self.render_side(cx).map(|side| {
+            resizable_panel().fixed().size(px(width)).size_range(px(160.)..px(1200.)).child(side)
+        });
+        // `children` takes the place of what was there before, so it gets both.
+        h_resizable(id).children([resizable_panel().child(query)].into_iter().chain(side))
     }
 }

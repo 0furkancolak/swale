@@ -1,5 +1,6 @@
-//! Asks Claude through the `claude` program that the person installed and signed in to. Swale starts it as it is and
-//! never sees, keeps or passes on a sign-in. It gets no tools, so it can answer and do nothing else.
+//! The programs that the person installed and signed in to: Claude Code, Codex and Cursor. Swale starts them as they
+//! are and never sees, keeps or passes on a sign-in. `session.rs` opens one beside a query. Here Claude is also asked
+//! single questions. It gets no tools for them, so it can answer and do nothing else.
 
 use std::{
     env, fs,
@@ -18,10 +19,9 @@ use tokio::{
     time::timeout,
 };
 
-use super::{Model, read_choice, save_choice};
+use super::{Model, Reach, read_choice, save_choice};
 use crate::platform::THIS_COMPUTER;
 
-const PATH_FILE: &str = "assistant-program";
 const ANSWER_TIME: Duration = Duration::from_secs(180);
 const STATUS_TIME: Duration = Duration::from_secs(20);
 const MAX_OUTPUT: usize = 4 * 1024 * 1024;
@@ -41,37 +41,152 @@ const PASSED_ON: &[&str] = if cfg!(windows) {
         "LANG",
         "CLAUDE_CONFIG_DIR",
         "CLAUDE_CODE_GIT_BASH_PATH",
+        "CODEX_HOME",
+        "CURSOR_CONFIG_DIR",
     ]
 } else {
-    &["HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "CLAUDE_CONFIG_DIR"]
+    &[
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "TMPDIR",
+        "LANG",
+        "CLAUDE_CONFIG_DIR",
+        "CODEX_HOME",
+        "CURSOR_CONFIG_DIR",
+        "XDG_CONFIG_HOME",
+    ]
 };
 /// Other programs can read arguments, so nothing about the database stands here.
 const SYSTEM_PROMPT: &str = "You answer one request of Swale, a database app. The message is a JSON document. \
     `instructions` come from Swale and say how to answer. `messages` is the conversation, and you answer its last \
     message. \\u0040 stands for an at sign.";
 
-/// The file that Swale starts: the one the person chose, or else one in a usual place. Apps opened from Finder do not
-/// know the PATH of the terminal.
-pub fn path() -> Option<PathBuf> {
-    let home = env::home_dir().unwrap_or_default();
-    let usual = if cfg!(windows) {
-        vec![home.join(r".local\bin\claude.exe")]
-    } else {
-        vec![
-            home.join(".local/bin/claude"),
-            "/opt/homebrew/bin/claude".into(),
-            "/usr/local/bin/claude".into(),
-        ]
-    };
-    let chosen = read_choice(PATH_FILE).map(PathBuf::from);
-    chosen.into_iter().chain(usual).find(|file| is_program(file))
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Agent {
+    Claude,
+    Codex,
+    Cursor,
 }
 
-pub fn choose(file: &Path) -> Result<()> {
-    if !is_program(file) {
-        bail!("{} is not a program", file.display());
+impl Agent {
+    pub const ALL: [Self; 3] = [Self::Claude, Self::Codex, Self::Cursor];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Claude => "Claude",
+            Self::Codex => "Codex",
+            Self::Cursor => "Cursor",
+        }
     }
-    save_choice(PATH_FILE, file.to_str().context("The path is not readable text")?)
+
+    /// Cursor's other name, `agent`, belongs to several programs.
+    fn command(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+            Self::Cursor => "cursor-agent",
+        }
+    }
+
+    /// Where the file is noted that the person chose.
+    fn path_file(self) -> &'static str {
+        match self {
+            Self::Claude => "assistant-program",
+            Self::Codex => "assistant-codex",
+            Self::Cursor => "assistant-cursor",
+        }
+    }
+
+    /// The file that Swale starts: the one the person chose, or else one in a usual place. Apps opened from Finder do
+    /// not know the PATH of the terminal.
+    pub fn path(self) -> Option<PathBuf> {
+        let home = env::home_dir().unwrap_or_default();
+        let command = self.command();
+        let usual = if cfg!(windows) {
+            let programs = env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_default();
+            vec![
+                home.join(format!(r".local\bin\{command}.exe")),
+                programs.join(format!(r"Programs\OpenAI\Codex\bin\{command}.exe")),
+            ]
+        } else {
+            vec![
+                home.join(".local/bin").join(command),
+                Path::new("/opt/homebrew/bin").join(command),
+                Path::new("/usr/local/bin").join(command),
+            ]
+        };
+        let chosen = read_choice(self.path_file()).map(PathBuf::from);
+        chosen.into_iter().chain(usual).find(|file| is_program(file))
+    }
+
+    pub fn choose(self, file: &Path) -> Result<()> {
+        if !is_program(file) {
+            bail!("{} is not a program", file.display());
+        }
+        save_choice(self.path_file(), file.to_str().context("The path is not readable text")?)
+    }
+
+    /// Why it cannot be asked, and what helps. None when someone is signed in.
+    pub(super) async fn problem(self) -> Option<String> {
+        match self.path() {
+            Some(program) => self.problem_of(&program).await,
+            None => Some(self.not_found()),
+        }
+    }
+
+    async fn problem_of(self, program: &Path) -> Option<String> {
+        match self.is_signed_in(program).await {
+            Ok(true) => None,
+            Ok(false) => Some(format!(
+                "{} on {THIS_COMPUTER} is not signed in. Run {} once in a terminal and sign in there, then ask again.",
+                self.name(),
+                self.command()
+            )),
+            Err(error) => {
+                Some(format!("{} did not say whether someone is signed in: {error:#}", program.display()))
+            }
+        }
+    }
+
+    pub fn not_found(self) -> String {
+        format!(
+            "{} was not found on {THIS_COMPUTER}. Install its command line program, {}, or choose its file in the settings.",
+            self.name(),
+            self.command()
+        )
+    }
+
+    async fn is_signed_in(self, program: &Path) -> Result<bool> {
+        #[derive(Deserialize)]
+        struct Status {
+            #[serde(alias = "loggedIn", alias = "isAuthenticated")]
+            is_signed_in: bool,
+        }
+        let arguments: &[&str] = match self {
+            Self::Claude => &["auth", "status"],
+            Self::Codex => &["login", "status"],
+            Self::Cursor => &["status", "--format", "json"],
+        };
+        let arguments: Vec<String> = arguments.iter().map(|&argument| argument.to_owned()).collect();
+        let output = run(program, &arguments, String::new(), STATUS_TIME).await?;
+        // Codex answers with its exit code.
+        if self == Self::Codex {
+            return Ok(output.has_succeeded);
+        }
+        let status = serde_json::from_str::<Status>(&output.answer);
+        Ok(status.with_context(|| shortened(&output.errors))?.is_signed_in)
+    }
+}
+
+/// The program that Ask opens beside a query. None when Claude is asked with an API key, also because its program is
+/// gone.
+pub fn chosen() -> Option<Agent> {
+    match Reach::load() {
+        Reach::Program(Agent::Claude) => Agent::Claude.path().map(|_| Agent::Claude),
+        Reach::Program(agent) => Some(agent),
+        Reach::ApiKey => None,
+    }
 }
 
 fn is_program(file: &Path) -> bool {
@@ -85,28 +200,6 @@ fn is_program(file: &Path) -> bool {
         details.is_file() && file.extension().is_some_and(|ending| ending.eq_ignore_ascii_case("exe"))
     };
     file.is_absolute() && fs::metadata(file).is_ok_and(is_executable)
-}
-
-/// Why it cannot be asked, and what helps. None when someone is signed in.
-pub(super) async fn problem(program: &Path) -> Option<String> {
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Status {
-        logged_in: bool,
-    }
-    let arguments = ["auth", "status"].map(str::to_owned);
-    let status = run(program, &arguments, String::new(), STATUS_TIME).await.and_then(|output| {
-        serde_json::from_str::<Status>(&output.answer).with_context(|| shortened(&output.errors))
-    });
-    match status {
-        Ok(Status { logged_in: true }) => None,
-        Ok(Status { logged_in: false }) => Some(format!(
-            "Claude on {THIS_COMPUTER} is not signed in. Run claude once in a terminal and sign in there, then ask again."
-        )),
-        Err(error) => {
-            Some(format!("{} did not say whether someone is signed in: {error:#}", program.display()))
-        }
-    }
 }
 
 pub(super) async fn ask_as_json<T: DeserializeOwned>(
@@ -148,7 +241,7 @@ pub(super) async fn ask_as_json<T: DeserializeOwned>(
         bail!("Claude gave no answer that can be read. {}", shortened(&output.errors));
     };
     if answer.is_error {
-        if let Some(problem) = problem(program).await {
+        if let Some(problem) = Agent::Claude.problem_of(program).await {
             bail!(problem);
         }
         bail!("Claude could not answer: {}", shortened(&answer.result));
@@ -167,6 +260,18 @@ fn question_text(instructions: &str, messages: &[BetaMessageParam]) -> String {
 struct Output {
     answer: String,
     errors: String,
+    has_succeeded: bool,
+}
+
+/// The PATH for the program. An installation with npm starts node, which is often beside it.
+pub(super) fn folders(program: &Path) -> String {
+    let own_folder = program.parent().unwrap_or(Path::new("/")).display();
+    if cfg!(windows) {
+        // Apps know the PATH of the person there.
+        format!("{own_folder};{}", env::var("PATH").unwrap_or_default())
+    } else {
+        format!("{own_folder}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin")
+    }
 }
 
 /// Dropping the returned future ends the program.
@@ -174,21 +279,13 @@ async fn run(program: &Path, arguments: &[String], question: String, time_limit:
     // Always the same one, because the program notes each folder that it was started in.
     let folder = env::temp_dir().join("swale-claude");
     fs::create_dir_all(&folder).context("Could not make a folder for Claude")?;
-    // An installation with npm starts node, which is often beside it.
-    let own_folder = program.parent().unwrap_or(Path::new("/")).display();
-    let folders = if cfg!(windows) {
-        // Apps know the PATH of the person there.
-        format!("{own_folder};{}", env::var("PATH").unwrap_or_default())
-    } else {
-        format!("{own_folder}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin")
-    };
     let mut command = Command::new(program);
     command
         .args(arguments)
         .current_dir(folder)
         .env_clear()
         .envs(PASSED_ON.iter().filter_map(|name| Some((name, env::var_os(name)?))))
-        .env("PATH", folders)
+        .env("PATH", folders(program))
         // The same guard as in `question_text`, from the side of the program.
         .env("CLAUDE_CODE_DISABLE_FILE_MENTIONS", "1")
         .stdin(Stdio::piped())
@@ -208,12 +305,12 @@ async fn run(program: &Path, arguments: &[String], question: String, time_limit:
             anyhow::Ok(())
         };
         let ((), answer, errors) = tokio::try_join!(send, read_text(answer), read_text(errors))?;
-        child.wait().await?;
-        Ok(Output { answer, errors })
+        let has_succeeded = child.wait().await?.success();
+        Ok(Output { answer, errors, has_succeeded })
     };
     timeout(time_limit, work)
         .await
-        .with_context(|| format!("Claude took longer than {} seconds", time_limit.as_secs()))?
+        .with_context(|| format!("The program took longer than {} seconds", time_limit.as_secs()))?
 }
 
 async fn read_text(source: impl AsyncRead + Unpin) -> Result<String> {
@@ -321,7 +418,23 @@ echo '{{"type":"result","subtype":"success","is_error":true,"result":"You have h
         let broken = Fake::new("broken", "echo 'no such option' >&2; exit 1");
         let error = broken.ask("x").await.unwrap_err().to_string();
         assert!(error.contains("no such option"), "{error}");
-        assert!(problem(&broken.program()).await.unwrap().contains("no such option"));
+        assert!(Agent::Claude.problem_of(&broken.program()).await.unwrap().contains("no such option"));
+    }
+
+    #[tokio::test]
+    async fn each_program_says_in_its_own_way_whether_someone_is_signed_in() {
+        let codex = |code: u8| {
+            Fake::new(&format!("codex-{code}"), &format!("[ \"$1 $2\" = 'login status' ] && exit {code}"))
+        };
+        assert!(Agent::Codex.is_signed_in(&codex(0).program()).await.unwrap());
+        assert!(!Agent::Codex.is_signed_in(&codex(1).program()).await.unwrap());
+        for answer in [true, false] {
+            let cursor = Fake::new(
+                &format!("cursor-{answer}"),
+                &format!(r#"[ "$1" = status ] && echo '{{"status": "x", "isAuthenticated": {answer}}}'"#),
+            );
+            assert_eq!(Agent::Cursor.is_signed_in(&cursor.program()).await.unwrap(), answer);
+        }
     }
 
     #[tokio::test]

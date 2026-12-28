@@ -156,7 +156,7 @@ fn open_url<'a>(name: &str, url: &str, cx: &'a mut TestAppContext) -> Screen<'a>
     let store = ConnectionStore::in_folder(folder);
     let (url, credentials) = secrets::split_url(url).unwrap();
     let connection =
-        Connection { environment: Some(Environment::Development), ..Connection::new("Test".into(), url) };
+        Connection { environment: Some(Environment::Staging), ..Connection::new("Test".into(), url) };
     secrets::save(&connection, &credentials).unwrap();
     store.save(&[connection]).unwrap();
     let window = cx.open_window(size(px(1200.), px(800.)), |window, cx| {

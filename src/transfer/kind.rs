@@ -131,7 +131,7 @@ fn kind_of_number(value: &str) -> Option<Kind> {
     is_exponent.then_some(Kind::Float)
 }
 
-fn is_uuid(bytes: &[u8]) -> bool {
+pub fn is_uuid(bytes: &[u8]) -> bool {
     bytes.len() == 36
         && bytes.iter().enumerate().all(|(index, byte)| match index {
             8 | 13 | 18 | 23 => *byte == b'-',

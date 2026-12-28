@@ -123,8 +123,8 @@ async fn nothing_but_a_deliberate_press_gives_an_approval_and_it_counts_once(cx:
     ask(window, change(update), &server, &given, cx);
     assert!(!is_on_screen(window, "confirm-change", cx));
 
-    let development = place(Some(Environment::Development));
-    cx.update(|cx| approval::opened(&server, development.clone(), cx));
+    let staging = place(Some(Environment::Staging));
+    cx.update(|cx| approval::opened(&server, staging, cx));
     ask(window, change(update), &server, &given, cx);
     assert!(is_on_screen(window, "confirm-change", cx));
     // Enter lands on Cancel, which has the focus, and closes the dialog.
@@ -218,24 +218,49 @@ async fn nothing_but_a_deliberate_press_gives_an_approval_and_it_counts_once(cx:
     assert!(approved.loss_accepted().is_ok());
     approved.finish(&anyhow::Ok(()), Some(1));
 
-    // Production is locked, and an unlock ends an approval that was given under it.
+    // On production, what somebody else wrote needs the name of the connection, also when it only adds.
     let production = place(Some(Environment::Production));
-    cx.update(|cx| approval::opened(&other, production.clone(), cx));
-    assert!(!production.may_write() && !place(None).may_write());
-    ask(window, change(update), &other, &given, cx);
+    cx.update(|cx| approval::opened(&other, production, cx));
+    let insert = "insert into orders values (9, 'new')";
+    let proposed = Change { author: Author::Client("Codex".into()), ..change(insert) };
+    ask(window, proposed, &other, &given, cx);
+    if is_on_screen(window, "accept-loss", cx) {
+        in_window(window, cx, |window, cx| window.click("accept-loss", cx));
+    }
     in_window(window, cx, |window, cx| window.click("confirm-change", cx));
     assert!(given.borrow().is_empty());
     in_window(window, cx, |window, cx| {
-        window.click("connection-name", cx);
+        window.click("destroyed-name", cx);
         window.input("Shop", cx);
     });
     in_window(window, cx, |window, cx| window.click("confirm-change", cx));
-    let approval = given.borrow_mut().pop().unwrap();
-    assert!(production.may_write());
-    production.lock();
-    assert!(approval.redeem(&other).is_err());
-    // Opening it again starts locked.
-    assert!(!Place::new(production.connection.clone(), String::new()).may_write());
+    assert_eq!(given.borrow_mut().drain(..).count(), 1);
+
+    // On a development database the query of a person runs at once, but not what a client proposed. Nothing else skips
+    // the review by that way.
+    let client = || Change { author: Author::Client("Codex".into()), ..change(update) };
+    let person = || Change { author: Author::Person, ..change("drop table orders") };
+    for (environment, change, is_shown) in [
+        (Some(Environment::Development), person(), false),
+        (Some(Environment::Development), client(), true),
+        (Some(Environment::Staging), person(), true),
+        (Some(Environment::Production), person(), true),
+        (None, person(), true),
+    ] {
+        let server = runtime.block_on(open_file(&folder, &format!("{environment:?} {is_shown}.db")));
+        cx.update(|cx| approval::opened(&server, place(environment), cx));
+        let taken = given.clone();
+        in_window(window, cx, |window, cx| {
+            approval::ask_unless_development(change, &server, window, cx, move |approval, _, _| {
+                taken.borrow_mut().push(approval);
+            });
+        });
+        assert_eq!(given.borrow_mut().drain(..).count(), usize::from(!is_shown), "{environment:?}");
+        assert_eq!(is_on_screen(window, "confirm-change", cx), is_shown, "{environment:?}");
+        if is_shown {
+            in_window(window, cx, |window, cx| window.click("cancel-change", cx));
+        }
+    }
 
     // Windows keeps a file that is still open.
     _ = fs::remove_dir_all(folder);

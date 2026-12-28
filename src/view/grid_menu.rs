@@ -18,7 +18,8 @@ use super::{
     editing,
     grid::{
         CopyValue, EditCell, ExtendDown, ExtendLeft, ExtendRight, ExtendUp, FirstColumn, FirstRow, Grid,
-        KEY_CONTEXT, LastColumn, LastRow, PasteRows, SetNull, ShowValue, change_layout, selected_cell,
+        KEY_CONTEXT, LastColumn, LastRow, PasteRows, SetNull, ShowValue, WriteStatement, change_layout,
+        selected_cell,
     },
 };
 use crate::{clipboard::RowFormat, db::edit::Access};
@@ -228,8 +229,15 @@ pub fn open_column_menu(
             change_layout(table, |layout| toggle(&mut layout.hidden, &name), cx);
         })
     });
+    let for_all = [("Change in all rows…", Some(column)), ("Delete all rows…", None)].into_iter().filter_map(
+        |(label, column)| {
+            let statement = grid.statement_for_all(column)?;
+            Some(menu_item(label, &entity, move |_, _, cx| cx.emit(WriteStatement(statement.clone()))))
+        },
+    );
+    let items: Vec<PopupMenuItem> = hide.into_iter().chain(for_all).collect();
     let menu =
-        PopupMenu::build(window, cx, |menu, _, _| hide.into_iter().fold(menu.item(pin), PopupMenu::item));
+        PopupMenu::build(window, cx, |menu, _, _| items.into_iter().fold(menu.item(pin), PopupMenu::item));
     open_menu(table, menu, MenuPlace::At(window.mouse_position()), window, cx);
 }
 

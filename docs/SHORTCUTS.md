@@ -21,12 +21,12 @@ Everything in Swale works without a mouse. This is the one list: a key that is n
 | ⌘⇧E | Go to the tree |
 | F6, ⇧F6 | Next, previous area: tree, page, answer |
 | ⌘R, F5 | Load again what the page shows |
-| ⌘I | Ask the assistant |
+| ⌘I | Ask AI, which opens Claude Code, Codex or Cursor beside the query |
 | ⌘⇧O | Overview |
 | ⌘⇧D | Diagram |
 | ⌘⇧H | Health |
 | ⌘⇧A | Activity |
-| ⌘T, ⌘W, ⌘⇧T | New query, close tab, open the closed one again |
+| ⌘T, ⌘W, ⌘⇧T | New query, close tab (the middle mouse button on a tab does too), open the closed one again |
 | ⌃Tab, ⌃⇧Tab, ⌘1 to ⌘9 | Next, previous, numbered tab |
 | ⌘, | Settings |
 | F1, ⌘? | This list, in a window |

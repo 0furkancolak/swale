@@ -4,10 +4,10 @@ People connect production databases to Swale. These rules hold for every screen,
 
 ## Who may change data
 
-1. Only a person changes data or structure, in the Swale window, after seeing exactly what will run. There is no setting, flag, option or "always allow" that skips this.
+1. Only a person changes data or structure, in the Swale window, after seeing exactly what will run. For everything except a connection marked Development that means a review in a dialog, and no setting, flag, option or "always allow" skips it. On a connection marked Development, what the person runs in the editor or saves in the grid goes on at once.
 2. The assistant and MCP clients can never change anything. They have no function to call that does. They hand over a *proposal*: text that a person reads, may edit and may run.
 3. Everything they read goes through a session the server itself keeps read-only. Where a server cannot do that (Redis, MongoDB, Cassandra, HTTP engines), only listed reading commands are sent and everything unknown is refused.
-4. An approval counts for one exact text on one connection and database, once, and for 60 seconds. (An undo with too many statements to show them all is held to a digest of every one of them, and only a person can start it.) If the text, the connection or the data shown changes, it is asked again. `guard::Approval` carries this in its type: only the dialog in `view/approval.rs` can make one, it cannot be cloned, and `redeem` uses it up. Every function that writes takes one by value and sends only the text that `Approved` gives back.
+4. An approval counts for one exact text on one connection and database, once, and for 60 seconds. (An undo with too many statements to show them all is held to a digest of every one of them, and only a person can start it.) If the text, the connection or the data shown changes, it is asked again. `guard::Approval` carries this in its type: only the dialog in `view/approval.rs` can make one, it cannot be cloned, and `redeem` uses it up. When several statements run one after the other, the person reviews all of them once. Each then has an approval and a record of its own, whose 60 seconds begin when its turn comes, and the rest is dropped when one fails. Every function that writes takes one by value and sends only the text that `Approved` gives back.
 5. What a statement does is decided on this side, never by asking the model. A statement that cannot be classified counts as destructive, and so does every function that is not on the list of harmless ones in `guard/functions.rs`. Several statements in one text take the class of the worst one.
 
 | Class | Examples | What the person does |
@@ -18,16 +18,17 @@ People connect production databases to Swale. These rules hold for every screen,
 
 6. Row changes run in a transaction where the engine has them. If another number of rows is hit than was shown, everything is rolled back. Where there is no transaction, the review says so.
 7. Enter never confirms a change. The focused button is the one that cancels.
-8. Every change that ran is written to a local log: time, connection, statement, rows, who proposed it. Values are left out, because rows can hold personal data.
+8. Every change that ran is written to a local log, also on a development database: time, connection, statement, rows, who proposed it. Values are left out, because rows can hold personal data.
 9. No change runs without a record that can undo it for seven days, or without a person who accepted in two dialogs that there is none and typed the name of the database. One review is enough for a person's own edit of at most 100 rows in the grid that only adds or changes data, on a connection marked Development or Staging. The review still says that it cannot be undone. Production, unmarked connections, several changes without a transaction, deleting, typed SQL and everything proposed by Claude or a client keep the two dialogs. `docs/UNDO.md` has the rules. `Approved::safeguard` says which of the two the person agreed to. A review that promises an undo gives no permission to write without the record. Records are kept for rows in PostgreSQL, MySQL and SQLite, changed in the grid or by a simple `UPDATE`, `DELETE` or `TRUNCATE`, and for a dropped column (PostgreSQL, SQLite), table (all three), schema or database (PostgreSQL); every other change takes the two dialogs, except the small edits in the grid named above, which matters for Redis, Qdrant and MongoDB.
+10. A connection marked Development never takes two dialogs or a typed name. Swale marks databases on this computer so by itself. When the port there belongs to a tunnel such as `ssh` or `kubectl`, or nobody can say whose it is, every change is reviewed all the same. Changes that begin with a click in a menu or a form, and what a client proposes, still show one review there. The records for an undo are kept as everywhere else, and what cannot be undone runs without a warning.
 
 ## Production
 
 A connection is marked Production, Staging or Development. A new one whose host or name looks like production is marked so until the person says otherwise, and a host that is not this computer is never taken for Development without asking.
 
-A practice database is an SQLite file that Swale itself made in its own `practice` folder, for trying things out. It follows the same rules as every other database: each change is reviewed first, also one the person typed. `ATTACH`, `VACUUM INTO` and loading extensions are refused there, because they reach other files.
+A practice database is an SQLite file that Swale itself made in its own `practice` folder, for trying things out. It is marked Development, so queries run at once. `ATTACH`, `VACUUM INTO` and loading extensions are refused there, because they reach other files.
 
-A connection that nobody marked is treated like Production. Production opens read-only every time. Writing is unlocked for one connection, for 15 minutes, by typing its name. It is visible all that time, and closing the window locks it again. The strongest protection is a database user that cannot write, so Swale says when a production connection uses one that can. It asks PostgreSQL, MySQL and ClickHouse; for the other engines it says nothing. The badge of the connection shows it, and rights that come from a role are not always seen.
+A connection that nobody marked is treated like Production. A person changes it as any other database: after the review. What Claude or a client proposed needs the name of the connection typed as well, every time, also when it only adds a row. Claude and clients read rows of it only after the person allowed that very question. The strongest protection is a database user that cannot write, so Swale says when a production connection uses one that can. It asks PostgreSQL, MySQL and ClickHouse; for the other engines it says nothing. The badge of the connection shows it, and rights that come from a role are not always seen.
 
 ## Text from a database is not an instruction
 
@@ -102,17 +103,30 @@ Measured on macOS 27 with builds without a signing identity:
 - Every connection is off until the person turns it on. The list is read again for every call, so turning it off counts at once.
 - A client gets names, engines and environments. Never a host, login, URL or path. A connection whose name contains the host or login gets another name.
 - It cannot give a URL or a password: unknown arguments are refused.
+- Rows of a connection marked Production, or not marked, need an answer of the person for each question, in the window of Swale. The answer carries a code made with a key from the keychain, so another program cannot write it.
 - Rows need their own permission, come at most 50 at a time, and long values are cut. Tables of the server itself, such as `pg_authid`, are refused.
-- `propose_change` writes a file. The client is not told what became of it.
+- `propose_change` writes a file. `proposal_outcome` tells the client only that it waits, ran, failed or was dropped, never the error of the server.
 - What comes from a database stands between marks that cannot be guessed, and hidden characters are spelled out. A model can still fall for a text in it. That is why nothing here can change anything.
 - The plan of a query says a little about the data: PostgreSQL estimates row counts from samples of the values. ClickHouse puts results of subqueries into the plan, so there it needs the permission for rows.
 - What a client reads goes to the company behind its model.
 
-## The assistant through Claude on this Mac
+## The assistant through a program on this Mac
 
-The assistant asks Claude with an API key, or through the `claude` program that the person installed and signed in to.
+The assistant asks Claude with an API key, or it opens Claude Code, Codex or Cursor: the program that the person installed and signed in to.
 
-**The published app asks with an API key only.** Anthropic's terms do not say plainly whether an app that is given to others may start the person's own `claude` with their subscription. The other way exists only in a build made with `--features own-claude`.
+**Beside a query, Ask opens the program itself.** It is the program of the person, unchanged, in a terminal inside Swale, with their own sign-in and plan. They see and type everything there, as in any terminal. The programs differ in how much can be taken from them:
+
+- **Claude Code** works on the files of the query folder. It gets the tools that read and write files there, and none that runs a command or opens a web page (`--restricted`, `--tools`). The settings, hooks and MCP servers of the person do not count.
+- **Codex** reads files only with commands, so it keeps them. A permission profile gives them the query folder, the few system files that commands need, and no network. Tried with 0.180.0: other folders and the ones for temporary files could be neither read nor written. Check it again with each large version. Nothing asks for more, it is refused. Web search, apps, plugins and hooks are off. MCP servers in the person's own Codex settings stay on. A version that does not know these settings does not start.
+- **Cursor** gets a `.cursor/cli.json` in the query folder that denies commands and web pages, and on macOS the hidden folders of the home folder, where keys lie. It can still read other files. Its sandbox is on. MCP servers in the person's own Cursor settings stay on. It asks once for each connection whether the Swale server may be used, and Swale never answers.
+- Each reaches the database only through `swale mcp`, limited to the connection beside the query. So it reads structure, asks the person in the window each time it wants rows, and can propose changes but never run one. On a connection marked Staging or Development where clients may see rows, it does not ask.
+- It learns table and column names from a file in `queries/.swale`, which is deleted when the program is closed. Names and requests never stand in the arguments, which other programs can read.
+- It asks once whether the person trusts the folder. Swale never answers for them.
+- What it writes shows in the editor as written by AI, so the review of a change says so. Nothing runs by itself. Text that the person changed meanwhile is only replaced when they choose that.
+- It ends with its tab, and with Swale. One that does not answer within two seconds is stopped, with everything it started.
+- API keys are left out of its environment, so their plan is used and not a key.
+
+**Everything else in the published app asks with an API key only**, such as the diagram, and Ask where Claude Code is not installed. Anthropic's terms do not say plainly whether an app that is given to others may ask through the person's own `claude` with their subscription by itself. That way exists only in a build made with `--features own-claude`, and the rules below are about it.
 
 1. Swale starts the program as it is. It never reads, asks for, keeps or passes on its sign-in, and leaves an API key out of its environment. A key that the person wrote into Claude's own settings is still used by Claude.
 2. The program gets no tools, no MCP servers, no skills and no hooks of the person. What an administrator set still holds. It starts in an empty folder, with a time limit and a limit for the answer, and Stop ends it.

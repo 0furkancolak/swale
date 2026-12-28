@@ -1080,7 +1080,7 @@ pub fn review_and_save(table: &Entity<Table>, window: &mut Window, cx: &mut App)
             };
             let server = source.server.clone();
             let table = shown_table.clone();
-            approval::ask(change, &server, window, cx, move |approval, _, cx| {
+            approval::ask_unless_development(change, &server, window, cx, move |approval, _, cx| {
                 table.update(cx, |table, cx| save(table, source, places, changes, approval, cx));
             });
         });

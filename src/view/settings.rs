@@ -119,7 +119,7 @@ impl Render for SettingsView {
                     .py_3()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
-                    .child("Claude sees table and column names, the query and its error, never rows."),
+                    .child("It sees table and column names, the query and its error. Beside a query it can ask you for rows."),
             ),
             Page::Shortcuts => page.child(shortcuts(window, cx)),
         };
@@ -144,7 +144,7 @@ fn row(name: &'static str, field: impl IntoElement, cx: &App) -> impl IntoElemen
 }
 
 /// Shows the change at once and writes it down.
-fn change(change: impl FnOnce(&mut Settings), window: &mut Window, cx: &mut App) {
+pub fn change(change: impl FnOnce(&mut Settings), window: &mut Window, cx: &mut App) {
     let mut settings = cx.global::<Settings>().clone();
     change(&mut settings);
     let saved = settings::save(&settings);

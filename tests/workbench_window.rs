@@ -7,15 +7,15 @@ use std::{
 };
 
 use gpui_kit::{
-    App, AppContext as _, ElementId, Entity, Role, ScrollDelta, TestAppContext, Window, WindowHandle,
+    App, AppContext as _, ElementId, Entity, MouseButton, Role, ScrollDelta, TestAppContext, Window,
+    WindowHandle,
     base::Root,
     component::WindowExt as _,
     point, px, size,
-    test::{TestQueryExt as _, TestWindowExt as _},
+    test::{ClickOptions, TestQueryExt as _, TestWindowExt as _},
 };
 use swale::{
     connections::{Connection, ConnectionStore, Environment},
-    guard::Place,
     view::{Workspace, workbench::Workbench},
     workbench::{
         saved::SavedQueries,
@@ -171,6 +171,20 @@ async fn tabs_run_statements_and_come_back_at_the_next_start(cx: &mut TestAppCon
     });
     assert_eq!(first.tab_count(cx), 3);
 
+    // The middle button closes the tab under it, also one that is not in front. The other buttons do not.
+    first.press("secondary-t", cx);
+    first.press("secondary-1", cx);
+    for (button, left) in [(MouseButton::Right, 4), (MouseButton::Middle, 3)] {
+        first.act(cx, |window, cx| {
+            let tabs = window.find_all_by_role(Role::Tab);
+            let last = tabs.last().and_then(|tab| tab.path().last()).expect("a tab").clone();
+            window.click_with_options(last, ClickOptions::new().with_button(button), cx);
+        });
+        assert_eq!(first.tab_count(cx), left);
+        first.press("escape", cx);
+    }
+    first.press("secondary-9", cx);
+
     cx.executor().advance_clock(Duration::from_secs(2));
     let session = folder.join("session.json");
     wait_until(cx, "the session file", |_| {
@@ -208,6 +222,11 @@ async fn the_search_stands_at_the_top_in_full_screen(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn a_statement_that_changes_data_waits_for_its_review(cx: &mut TestAppContext) {
     let folder = shop("review");
+    let store = ConnectionStore::in_folder(folder.clone());
+    // A file on this computer is marked Development by itself, and nothing asks there.
+    let connection = store.load().unwrap().remove(0);
+    assert_eq!(connection.environment, Some(Environment::Development));
+    store.save(&[Connection { environment: Some(Environment::Staging), ..connection }]).unwrap();
     start(cx);
     let shown = Shown::new(&folder, cx);
     wait_until(cx, "the database", |cx| shown.workbench(cx).is_some());
@@ -356,10 +375,6 @@ async fn tabs_stay_when_the_connection_fails(cx: &mut TestAppContext) {
         workspace.workbench(cx).map(|workbench| workbench.read(cx).saved_tabs(cx))
     });
     assert_eq!(kept, Some(saved));
-    // An unlock is only ever in memory.
-    let content = std::fs::read_to_string(folder.join("session.json")).unwrap();
-    assert!(!content.contains("unlock"), "{content}");
-    assert!(!Place::new(connection, "shop".into()).may_write());
     // Windows keeps a file that is still open.
     _ = std::fs::remove_dir_all(folder);
 }
@@ -475,5 +490,58 @@ async fn the_diagram_opens_once_as_a_tab(cx: &mut TestAppContext) {
     assert_eq!(shown.tab_count(cx), 2);
     shown.press("secondary-shift-d", cx);
     assert_eq!(shown.tab_count(cx), 2);
+    _ = std::fs::remove_dir_all(folder);
+}
+
+#[gpui_kit::test]
+async fn columns_are_as_narrow_as_what_they_hold(cx: &mut TestAppContext) {
+    let folder = shop("narrow");
+    start(cx);
+    let shown = Shown::new(&folder, cx);
+    wait_until(cx, "the database", |cx| shown.workbench(cx).is_some());
+    shown.press("secondary-t", cx);
+    shown.write(
+        "select 7 as id, 'yes' as a_longer_name, printf('%.60c', 'x') as text, printf('%.900c', 'x') as t",
+        cx,
+    );
+    shown.press("secondary-enter", cx);
+    wait_until(cx, "the answer", |cx| shown.answer_count(cx) == 1);
+    let mut widths = Vec::new();
+    shown.act(cx, |window, _| {
+        widths = (0..4usize).map(|column| window.find(("col-header", column)).bounds().size.width).collect();
+    });
+    let [number, name, text, longest] = widths[..] else { panic!("four columns") };
+    assert!(number < px(50.), "a number takes {number:?}");
+    assert!(number < name && name < px(150.), "a name takes {name:?}");
+    assert!(name < text && text <= longest, "values are cut: {text:?}");
+    assert_eq!(longest, px(340.));
+    _ = std::fs::remove_dir_all(folder);
+}
+
+#[gpui_kit::test]
+async fn ids_are_short_until_someone_wants_them_whole(cx: &mut TestAppContext) {
+    let folder = shop("codes");
+    start(cx);
+    let shown = Shown::new(&folder, cx);
+    wait_until(cx, "the database", |cx| shown.workbench(cx).is_some());
+    shown.press("secondary-t", cx);
+    shown.write("select '9f0c12ab-34cd-4e56-8f90-0123456789ab' as id, 'Ankara' as city", cx);
+    shown.press("secondary-enter", cx);
+    wait_until(cx, "the answer", |cx| shown.answer_count(cx) == 1);
+    let width = |cx: &mut TestAppContext| {
+        let mut width = px(0.);
+        shown.act(cx, |window, _| width = window.find(("col-header", 0usize)).bounds().size.width);
+        width
+    };
+    let short = width(cx);
+    assert!(short < px(110.), "an id takes {short:?}");
+    let toggle = |cx: &mut TestAppContext| {
+        shown.act(cx, |window, cx| window.click(("whole-values", 0usize), cx));
+    };
+    toggle(cx);
+    let whole = width(cx);
+    assert!(whole > px(230.), "a whole id takes {whole:?}");
+    toggle(cx);
+    assert_eq!(width(cx), short);
     _ = std::fs::remove_dir_all(folder);
 }

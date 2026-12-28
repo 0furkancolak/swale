@@ -21,6 +21,7 @@ use gpui_kit::{
 };
 
 use super::{
+    approval::how_changes_run,
     local_databases::{Chosen, LocalDatabases},
     parts::error_text,
 };
@@ -751,11 +752,7 @@ impl ConnectForm {
                 },
             ))
         }));
-        let hint = match shown {
-            Some(Environment::Staging | Environment::Development) => "Every change is shown before it runs.",
-            Some(Environment::Production) => "Opens read-only. Writing is unlocked for 15 minutes at a time.",
-            None => "Treated as production until you choose.",
-        };
+        let hint = how_changes_run(shown);
         let hint = div().text_xs().text_color(cx.theme().muted_foreground).child(hint);
         v_form().child(field().label("Environment").child(v_flex().gap_1().child(buttons).child(hint)))
     }

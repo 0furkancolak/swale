@@ -1,4 +1,4 @@
-//! In the settings: how Claude is asked, whether that works, and what belongs to it.
+//! In the settings: who is asked and how, whether that works, and what belongs to it.
 
 use gpui_kit::{
     component::{
@@ -11,12 +11,11 @@ use gpui_kit::{
         spinner::Spinner,
         v_flex,
     },
-    prelude::FluentBuilder as _,
     *,
 };
 
 use crate::{
-    assistant::{self, Reach, program},
+    assistant::{self, Reach, program::Agent},
     runtime,
 };
 
@@ -75,14 +74,14 @@ impl ClaudeReach {
         self.check(cx);
     }
 
-    fn choose_program(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn choose_program(&mut self, agent: Agent, window: &mut Window, cx: &mut Context<Self>) {
         let options = PathPromptOptions { files: true, directories: false, multiple: false, prompt: None };
         let chosen = cx.prompt_for_paths(options);
         cx.spawn_in(window, async move |reach, cx| {
             if let Ok(Ok(Some(paths))) = chosen.await
                 && let Some(path) = paths.first()
             {
-                _ = reach.update_in(cx, |reach, window, cx| reach.after(program::choose(path), window, cx));
+                _ = reach.update_in(cx, |reach, window, cx| reach.after(agent.choose(path), window, cx));
             }
         })
         .detach();
@@ -101,7 +100,7 @@ impl ClaudeReach {
         let (chosen, view) = (self.chosen, cx.entity());
         let button = Button::new("claude-reach").outline().small().label(chosen.label()).dropdown_caret(true);
         button.dropdown_menu(move |menu, _, _| {
-            Reach::ALL.iter().copied().fold(menu, |menu, reach| {
+            Reach::ALL.into_iter().fold(menu, |menu, reach| {
                 let view = view.clone();
                 let item = PopupMenuItem::new(reach.label()).checked(reach == chosen);
                 menu.item(item.on_click(move |_, window, cx| {
@@ -134,13 +133,16 @@ impl Render for ClaudeReach {
                 div().min_w_0().flex_1().py_2().child(problem).into_any_element()
             }
         };
-        let program = (self.chosen == Reach::ClaudeProgram).then(|| {
-            let path = program::path().map_or_else(|| "None found".into(), |path| path.display().to_string());
-            let choose = Button::new("choose-claude")
-                .outline()
-                .small()
-                .label("Choose file…")
-                .on_click(cx.listener(|reach, _, window, cx| reach.choose_program(window, cx)));
+        let agent = match self.chosen {
+            Reach::Program(agent) => Some(agent),
+            Reach::ApiKey => None,
+        };
+        let program = agent.map(|agent| {
+            let path = agent.path().map_or_else(|| "None found".into(), |path| path.display().to_string());
+            let choose =
+                Button::new("choose-claude").outline().small().label("Choose file…").on_click(
+                    cx.listener(move |reach, _, window, cx| reach.choose_program(agent, window, cx)),
+                );
             let path = Label::new(path).text_color(muted).flex_1().min_w_0().truncate();
             row("Program").child(path).child(choose)
         });
@@ -155,7 +157,7 @@ impl Render for ClaudeReach {
                 .child(remove)
         });
         v_flex()
-            .when(Reach::ALL.len() > 1, |this| this.child(row("Ask Claude with").child(self.reach_menu(cx))))
+            .child(row("Ask").child(self.reach_menu(cx)))
             .child(row("State").child(state))
             .children(program)
             .children(key)

@@ -92,7 +92,7 @@ fn connection_or_no_file(name: &str, path: PathBuf, filled: Result<()>) -> Resul
         return Err(error);
     }
     let url = ConnectionUrl::of_file(&path).context("The path of the data folder is not readable text")?;
-    // Nothing in it is worth an unlock, also when nobody asks whether it is a practice database.
+    // Nothing in it is worth protecting, also when nobody asks whether it is a practice database.
     let environment = Some(Environment::Development);
     Ok(Connection { environment, ..Connection::new(name.to_owned(), url.to_url()?) })
 }

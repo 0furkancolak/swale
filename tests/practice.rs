@@ -165,16 +165,9 @@ fn use_the_window(folder: &Path, cx: &mut TestAppContext) {
     choose_in_menu(window, "pages", "New query", cx);
     in_window(window, cx, |window, cx| window.input("delete from order_lines", cx));
     in_window(window, cx, |window, cx| window.press("secondary-enter", cx));
-    wait_until(cx, "the review", |cx| is_on_screen(window, "confirm-change", cx));
-    assert_eq!(count(&shop, "select count(*) from order_lines"), 650);
-    if is_on_screen(window, "destroyed-name", cx) {
-        in_window(window, cx, |window, cx| {
-            window.click("destroyed-name", cx);
-            window.input("Practice", cx);
-        });
-    }
-    in_window(window, cx, |window, cx| window.click("confirm-change", cx));
+    // It is a development database, so nothing asks.
     wait_until(cx, "the delete", |_| count(&shop, "select count(*) from order_lines") == 0);
+    assert!(!is_on_screen(window, "confirm-change", cx));
 
     choose_in_menu(window, "connection-menu", "Duplicate", cx);
     let copy = folder.join("practice/Practice copy.db");

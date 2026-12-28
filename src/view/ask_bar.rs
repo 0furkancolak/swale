@@ -1,4 +1,4 @@
-//! The line above the editor that asks Claude for a query.
+//! The line above the editor that asks AI for a query.
 
 use std::sync::Arc;
 
@@ -20,7 +20,7 @@ use gpui_kit::{
 use super::parts::{bar, error_text};
 use crate::{
     assets::ASK,
-    assistant::{self, AskError, Model, Question, Reply},
+    assistant::{self, AskError, Model, Question, Reach, Reply, program::Agent},
     db::Server,
     platform::SECRET_STORE,
     runtime,
@@ -50,6 +50,7 @@ pub struct AskBar {
     server: Arc<Server>,
     request: Entity<InputState>,
     key: Entity<InputState>,
+    reach: Reach,
     model: Model,
     state: State,
     _subscriptions: [Subscription; 2],
@@ -60,8 +61,8 @@ impl EventEmitter<Written> for AskBar {}
 
 impl AskBar {
     pub fn new(server: Arc<Server>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let request = cx
-            .new(|cx| InputState::new(window, cx).placeholder("Ask Claude to write, explain or fix a query"));
+        let request =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Ask AI to write, explain or fix a query"));
         let key = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("Claude API key"));
         let subscriptions = [
             cx.subscribe(&request, |_, request, event, cx| {
@@ -78,7 +79,21 @@ impl AskBar {
                 }
             }),
         ];
-        Self { server, request, key, model: Model::load(), state: State::Idle, _subscriptions: subscriptions }
+        Self {
+            server,
+            request,
+            key,
+            reach: Reach::load(),
+            model: Model::load(),
+            state: State::Idle,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    /// The settings can have changed since it was made.
+    pub fn read_choices(&mut self, cx: &mut Context<Self>) {
+        (self.reach, self.model) = (Reach::load(), Model::load());
+        cx.notify();
     }
 
     pub fn focus_handle(&self, cx: &App) -> FocusHandle {
@@ -155,12 +170,35 @@ impl AskBar {
         cx.notify();
     }
 
+    fn choose_reach(&mut self, reach: Reach, window: &mut Window, cx: &mut Context<Self>) {
+        self.reach = reach;
+        if let Err(error) = reach.save() {
+            window.push_notification(Notification::error(format!("{error:#}")), cx);
+        }
+        cx.notify();
+    }
+
+    /// Who is asked. Codex and Cursor choose their model themselves.
     fn render_model_menu(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let bar = cx.entity().downgrade();
-        let current = self.model;
-        Button::new("model").ghost().small().label(current.label()).dropdown_caret(true).dropdown_menu(
+        let (chosen, current) = (self.reach, self.model);
+        let label = match chosen {
+            Reach::Program(agent @ (Agent::Codex | Agent::Cursor)) => agent.name(),
+            Reach::Program(Agent::Claude) | Reach::ApiKey => current.label(),
+        };
+        Button::new("model").ghost().small().label(label).dropdown_caret(true).dropdown_menu(
             move |menu, _, _| {
-                let menu = menu.label("Sees names, the query and its error, never rows").separator();
+                let menu = Reach::ALL.into_iter().fold(menu, |menu, reach| {
+                    let bar = bar.clone();
+                    let item = PopupMenuItem::new(reach.label()).checked(reach == chosen);
+                    menu.item(item.on_click(move |_, window, cx| {
+                        _ = bar.update(cx, |bar, cx| bar.choose_reach(reach, window, cx));
+                    }))
+                });
+                if matches!(chosen, Reach::Program(Agent::Codex | Agent::Cursor)) {
+                    return menu;
+                }
+                let menu = menu.separator();
                 Model::ALL.into_iter().fold(menu, |menu, model| {
                     let bar = bar.clone();
                     let item = PopupMenuItem::new(model.label()).checked(model == current);
@@ -220,7 +258,7 @@ impl Render for AskBar {
         };
         let request = Input::new(&self.request)
             .id("ask-claude")
-            .aria_label("Ask Claude")
+            .aria_label("Ask AI")
             .appearance(false)
             .px_0()
             .disabled(is_asking);

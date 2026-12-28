@@ -1,6 +1,9 @@
 //! Turns values into the text on screen.
 
-use crate::db::{MAX_CELL_CHARS, words::Words};
+use crate::{
+    db::{MAX_CELL_CHARS, words::Words},
+    transfer::kind::is_uuid,
+};
 
 /// Adds the value as one line, with a sign when the rest was left on the server.
 pub fn push_cell(text: &mut String, value: &str) {
@@ -9,6 +12,35 @@ pub fn push_cell(text: &mut String, value: &str) {
     if characters.next().is_some() {
         text.push('…');
     }
+}
+
+/// Whether a value only tells one row from another, such as a UUID, a hash or a random id. Nobody reads those.
+pub fn is_code(value: &str) -> bool {
+    const MIN_LENGTH: usize = 16;
+    const MIN_CHANGES: usize = 4;
+    if is_uuid(value.as_bytes()) {
+        return true;
+    }
+    let is_one_word = value.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_-+/=.$\\".contains(&byte));
+    if value.len() < MIN_LENGTH || !is_one_word {
+        return false;
+    }
+    // Words and dates rarely go from letters to digits and back.
+    let kinds: Vec<bool> =
+        value.bytes().filter(u8::is_ascii_alphanumeric).map(|byte| byte.is_ascii_digit()).collect();
+    kinds.windows(2).filter(|pair| pair[0] != pair[1]).count() >= MIN_CHANGES
+}
+
+/// Keeps the start and the end, because ids that were made one after another often start the same.
+pub fn shorten_middle(text: &str, max_chars: usize) -> String {
+    let count = text.chars().count();
+    if count <= max_chars {
+        return text.to_owned();
+    }
+    let kept = max_chars.saturating_sub(1);
+    let start = kept / 2;
+    let end = kept - start;
+    text.chars().take(start).chain(['…']).chain(text.chars().skip(count - end)).collect()
 }
 
 fn space_for_control(character: char) -> char {
@@ -124,6 +156,35 @@ pub fn format_seconds(seconds: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn knows_the_values_that_nobody_reads() {
+        for code in [
+            "9f0c12ab-34cd-4e56-8f90-0123456789ab",
+            "00000000-0000-0000-0000-000000000001",
+            "507f1f77bcf86cd799439011",
+            "cus_01HXYZ3K9M2N4P5Q6R7S8T9V0W",
+        ] {
+            assert!(is_code(code), "{code}");
+        }
+        for read in [
+            "",
+            "Ankara",
+            "2026-12-28",
+            "2026-12-28 10:15:00.123456+03",
+            "20261228T101500Z",
+            "someone.with.a.long.name@example.com",
+            "https://example.com/a1/b2/c3/d4",
+            "+90 555 000 00 00",
+            "a_long_name_with_many_words",
+        ] {
+            assert!(!is_code(read), "{read}");
+        }
+        assert_eq!(shorten_middle("9f0c12ab-34cd-4e56-8f90-0123456789ab", 9), "9f0c…89ab");
+        assert_eq!(shorten_middle("ğüşiöçığ", 5), "ğü…ığ");
+        assert_eq!(shorten_middle("short", 5), "short");
+        assert_eq!(shorten_middle("none", 0), "…");
+    }
 
     #[test]
     fn indents_json_without_changing_it() {

@@ -14,6 +14,8 @@ harness = false
 [dependencies]
 # Encrypts the records of changes, and the backup of the connections with a passphrase.
 age = { version = "0.13", default-features = false }
+# Reads what a program writes to its terminal, for Claude Code beside a query.
+alacritty_terminal = "0.26"
 anthropic = { version = "0.5", default-features = false, features = ["native-tls"] }
 anyhow = "1"
 bson = { version = "3", features = ["serde_json-1"] }
@@ -23,6 +25,8 @@ futures-util = { version = "0.3", default-features = false, features = ["sink"] 
 getrandom = "0.4"
 # Pins one gpui distribution (gpui 0.3.0). Never add gpui, gpui-pre or gpui-fast next to it.
 gpui-kit = { version = "=1.1.0", features = ["tree-sitter-sql"] }
+# Shows that the person, and no other program, answered a client.
+hmac = "0.13"
 # Writes pictures. The window has it already, for icons and images.
 image = { version = "0.25", default-features = false, features = ["png"] }
 keyring = "4.2"

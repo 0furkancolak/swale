@@ -60,7 +60,7 @@ fn click(window: WindowHandle<Root>, id: impl Into<ElementId>, cx: &mut TestAppC
 
 fn open_window(server: &Arc<Server>, cx: &mut TestAppContext) -> (WindowHandle<Root>, Entity<DiagramScreen>) {
     let connection = Connection {
-        environment: Some(Environment::Development),
+        environment: Some(Environment::Staging),
         ..Connection::new("Shop".into(), "sqlite:///shop.db".into())
     };
     cx.update(|cx| approval::opened(server, Place::new(connection, String::new()), cx));

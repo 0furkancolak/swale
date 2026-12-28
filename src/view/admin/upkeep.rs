@@ -113,7 +113,7 @@ impl SizesView {
                 view.loading = match read {
                     Ok((version, sizes)) => {
                         view.version = version;
-                        replace_grid(&view.grid, Grid::of_result(with_readable_sizes(sizes)), cx);
+                        replace_grid(&view.grid, Grid::of_result(with_readable_sizes(sizes), cx), cx);
                         Loading::Done
                     }
                     Err(error) => Loading::Failed(format!("{error:#}")),
@@ -242,7 +242,7 @@ impl SettingsView {
             rows: self.all.rows.iter().filter(is_wanted).cloned().collect(),
             is_cut: false,
         };
-        replace_grid(&self.grid, Grid::of_result(shown), cx);
+        replace_grid(&self.grid, Grid::of_result(shown, cx), cx);
         cx.notify();
     }
 }

@@ -13,12 +13,13 @@ use anyhow::{Context as _, Result, bail, ensure};
 use serde_json::{Value, json};
 
 use super::{
+    asks::{self, Ask},
     proposals::{self, Proposal},
     settings::Settings,
 };
 use crate::{
     connection_url,
-    connections::{ClientAccess, Connection, ConnectionStore},
+    connections::{ClientAccess, Connection, ConnectionStore, data_folder},
     db::{Engine, Position, QueryResult, Selection, Server},
     diagram::{
         dbml::{write, write_relation},
@@ -51,7 +52,7 @@ const DATABASE: Parameter =
 const TABLE: Parameter =
     ("table", "The name of a table, with its schema if it has one: billing.orders", Need::Required);
 
-const TOOLS: [Tool; 9] = [
+const TOOLS: [Tool; 10] = [
     (
         "list_connections",
         "Lists the database connections that the person turned on for you: name, engine, environment and whether \
@@ -88,7 +89,7 @@ const TOOLS: [Tool; 9] = [
     (
         "read_rows",
         "Gives up to 50 rows of a table, or of one reading SQL statement. Only works for connections where the \
-         person allowed rows.",
+         person allowed rows, and on a protected one only after they allow this very question.",
         &[
             CONNECTION,
             DATABASE,
@@ -98,14 +99,19 @@ const TOOLS: [Tool; 9] = [
     ),
     (
         "propose_change",
-        "Stores a statement that changes data or structure for the person to review in Swale. It does not run, and \
-         you are not told whether it ever does. The person decides.",
+        "Stores a statement that changes data or structure for the person to review in Swale. It does not run by \
+         itself. The person decides. proposal_outcome says later what became of it.",
         &[
             CONNECTION,
             DATABASE,
             ("statement", "Exactly what should run", Need::Required),
             ("reason", "Why, in one or two sentences for the person", Need::Required),
         ],
+    ),
+    (
+        "proposal_outcome",
+        "Says whether the person ran a proposal, dropped it, or did not decide yet.",
+        &[("id", "The id that propose_change gave", Need::Required)],
     ),
 ];
 
@@ -135,10 +141,19 @@ pub fn descriptions() -> Value {
     TOOLS.iter().map(describe).collect()
 }
 
+/// The place beside which the person opened Claude.
+struct Beside {
+    connection_id: String,
+    database: String,
+}
+
 pub struct Tools {
+    /// Then nothing else is there for the client.
+    beside: Option<Beside>,
     /// Tests put their own here. None looks at the usual place.
     connections: Option<Vec<Connection>>,
-    proposals: Option<PathBuf>,
+    /// The folder for proposals and questions.
+    folder: Option<PathBuf>,
 }
 
 /// The arguments of one call, all of them known and texts.
@@ -176,12 +191,28 @@ struct Opened {
 
 impl Tools {
     pub fn new() -> Self {
-        Self { connections: None, proposals: None }
+        Self { beside: None, connections: None, folder: None }
+    }
+
+    pub fn beside(connection_id: String, database: String) -> Self {
+        Self { beside: Some(Beside { connection_id, database }), ..Self::new() }
     }
 
     #[cfg(test)]
-    pub fn with_store(connections: Vec<Connection>, proposals: Option<PathBuf>) -> Self {
-        Self { connections: Some(connections), proposals }
+    pub fn with_store(connections: Vec<Connection>, folder: Option<PathBuf>) -> Self {
+        Self { connections: Some(connections), folder, ..Self::new() }
+    }
+
+    fn folder(&self) -> Result<PathBuf> {
+        self.folder.clone().map_or_else(data_folder, Ok)
+    }
+
+    /// The one that was asked for, or else the one beside the query.
+    fn database<'a>(&'a self, arguments: &'a Arguments) -> &'a str {
+        match (arguments.text("database"), &self.beside) {
+            ("", Some(beside)) => &beside.database,
+            (database, _) => database,
+        }
     }
 
     pub async fn call(&mut self, tool: &str, arguments: &Value, client: &str) -> Result<String> {
@@ -190,10 +221,17 @@ impl Tools {
             "list_connections" => return self.list_connections(),
             "read_design" => return read_design(arguments.text("name")),
             "propose_change" => return self.propose_change(&arguments, client),
+            "proposal_outcome" => {
+                return proposals::outcome(&proposals::folder_in(&self.folder()?), arguments.text("id"));
+            }
             _ => {}
         }
         let connection = self.connection(arguments.text("connection"))?;
-        check_access(tool, &connection)?;
+        let shows_values = shows_values(tool, &connection)?;
+        ensure!(
+            !shows_values || self.beside.is_some() || connection.client_access == ClientAccess::Rows,
+            "The person allowed the structure of this connection, but not its rows"
+        );
         // Before anything is opened.
         let engine = engine_of(&connection)?;
         let query = arguments.text("query");
@@ -201,10 +239,20 @@ impl Tools {
             check_query(engine, query)?;
         }
         ensure!(
-            !guard::is_system_name(engine, arguments.text("database")),
+            !guard::is_system_name(engine, self.database(&arguments)),
             "The databases of the server itself are not available here"
         );
-        let opened = Opened::open(connection, arguments.text("database")).await?;
+        if shows_values && (connection.is_protected() || connection.client_access != ClientAccess::Rows) {
+            let wanted = if query.is_empty() { arguments.text("table") } else { query };
+            ensure!(
+                wanted.chars().count() <= proposals::MAX_CHARS,
+                "This is too long for a person to review. Ask for less"
+            );
+            let (id, database) = (connection.id.clone(), self.database(&arguments).to_owned());
+            let ask = Ask::new(id, database, wanted.to_owned(), client.to_owned());
+            asks::wait(&asks::folder_in(&self.folder()?), &ask).await?;
+        }
+        let opened = Opened::open(connection, self.database(&arguments)).await?;
         let answer = tokio::time::timeout(TIME_LIMIT, opened.answer(tool, &arguments)).await;
         let Ok(answer) = answer else {
             // Otherwise the server would go on with it.
@@ -231,7 +279,11 @@ impl Tools {
     fn shown_connections(&self) -> Result<Vec<(String, Connection)>> {
         let mut shown: Vec<(String, Connection)> = Vec::new();
         for connection in self.all_connections()? {
-            if connection.client_access == ClientAccess::Nothing {
+            let is_shown = match &self.beside {
+                Some(beside) => beside.connection_id == connection.id,
+                None => connection.client_access != ClientAccess::Nothing,
+            };
+            if !is_shown {
                 continue;
             }
             let name = public_name(&connection);
@@ -264,10 +316,11 @@ impl Tools {
         }
         let mut text = String::new();
         for (name, connection) in &shown {
-            let rows = if connection.client_access == ClientAccess::Rows {
-                "structure and rows"
-            } else {
-                "structure"
+            let rows = match connection.client_access {
+                ClientAccess::Rows if !connection.is_protected() => "structure and rows",
+                ClientAccess::Rows => "structure, and rows when the person allows it each time",
+                _ if self.beside.is_some() => "structure, and rows when the person allows it each time",
+                _ => "structure",
             };
             let engine =
                 connection_url::parse(&connection.url).map_or("unknown", |url| url.url.product.label());
@@ -280,32 +333,23 @@ impl Tools {
         let connection = self.connection(arguments.text("connection"))?;
         let proposal = Proposal::new(
             connection.id,
-            arguments.text("database").to_owned(),
+            self.database(arguments).to_owned(),
             arguments.text("statement").to_owned(),
             arguments.text("reason").to_owned(),
             client.to_owned(),
         );
-        let folder = match &self.proposals {
-            Some(folder) => folder.clone(),
-            None => proposals::folder()?,
-        };
-        proposals::add(&folder, &proposal)?;
-        Ok("It waits for the person in Swale. Nothing has run. They may change it, run it or drop it, and Swale \
-            does not tell you which."
-            .to_owned())
+        proposals::add(&proposals::folder_in(&self.folder()?), &proposal)?;
+        Ok(format!(
+            "It waits for the person in Swale. Nothing has run. They may run it or drop it. Its id for \
+             proposal_outcome is {}",
+            proposal.id
+        ))
     }
 }
 
-/// What the connection has to allow for a tool.
-fn check_access(tool: &str, connection: &Connection) -> Result<()> {
-    // ClickHouse runs scalar subqueries to plan a query, and their values are in the plan.
-    let shows_values =
-        tool == "read_rows" || (tool == "explain_query" && engine_of(connection)? == Engine::ClickHouse);
-    ensure!(
-        !shows_values || connection.client_access == ClientAccess::Rows,
-        "The person allowed the structure of this connection, but not its rows"
-    );
-    Ok(())
+/// ClickHouse runs scalar subqueries to plan a query, and their values are in the plan.
+fn shows_values(tool: &str, connection: &Connection) -> Result<bool> {
+    Ok(tool == "read_rows" || (tool == "explain_query" && engine_of(connection)? == Engine::ClickHouse))
 }
 
 fn engine_of(connection: &Connection) -> Result<Engine> {

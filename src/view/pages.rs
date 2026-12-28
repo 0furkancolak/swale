@@ -17,6 +17,7 @@ use super::{
     changes_page::{ChangesPage, WentBack},
     health::{AskAbout, HealthView},
     overview::{Chosen, Known, Overview},
+    slow_queries::{OpenSlowQuery, SlowQueries},
     transfer::{DataArrived, Section, TransferView},
     workbench::{Tool, Workbench},
 };
@@ -26,6 +27,7 @@ const OVERVIEW: &str = "overview";
 const HEALTH: &str = "health";
 const CHANGES: &str = "changes";
 const ACTIVITY: &str = "activity";
+const SLOW_QUERIES: &str = "slow-queries";
 
 /// On the overview.
 const RECENT_QUERIES: usize = 5;
@@ -204,6 +206,31 @@ pub fn health_page(pages: &Entity<Pages>) -> Tool {
     page(HEALTH, "Health", IconName::HeartPulse, move |server, window, cx| {
         let view = pages.update(cx, |pages, cx| pages.health(&server, window, cx));
         view.map_or_else(|_| cx.new(|_| Empty).into(), AnyView::from)
+    })
+}
+
+pub fn slow_queries_page(pages: &Entity<Pages>) -> Tool {
+    let pages = pages.downgrade();
+    page(SLOW_QUERIES, "Slow queries", IconName::Clock, move |server, window, cx| {
+        let about = pages.read_with(cx, |pages, _| (pages.database_of(&server), pages.workbench.downgrade()));
+        let view = cx.new(|cx| SlowQueries::new(server, cx));
+        if let Ok((database, workbench)) = about {
+            let (asked_in, asked) = (database.clone(), workbench.clone());
+            let ask = move |_: Entity<SlowQueries>, about: &AskAbout, window: &mut Window, cx: &mut App| {
+                _ = asked.update(cx, |workbench, cx| {
+                    workbench.ask_about(&asked_in, about.0.clone(), window, cx);
+                });
+            };
+            window.subscribe(&view, cx, ask).detach();
+            let open =
+                move |_: Entity<SlowQueries>, query: &OpenSlowQuery, window: &mut Window, cx: &mut App| {
+                    _ = workbench.update(cx, |workbench, cx| {
+                        workbench.open_text(&database, query.0.clone(), window, cx);
+                    });
+                };
+            window.subscribe(&view, cx, open).detach();
+        }
+        view.into()
     })
 }
 

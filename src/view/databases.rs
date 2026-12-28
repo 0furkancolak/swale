@@ -116,9 +116,8 @@ impl Contents {
     }
 
     pub async fn read(server: &Server) -> Result<Self> {
-        let relations = server.relations().await?;
-        let object_counts = details::count_objects(server).await.map_err(|error| format!("{error:#}"));
-        Ok(Self::new(relations, object_counts))
+        let (relations, object_counts) = tokio::join!(server.relations(), details::count_objects(server));
+        Ok(Self::new(relations?, object_counts.map_err(|error| format!("{error:#}"))))
     }
 }
 
@@ -149,10 +148,12 @@ impl Login {
             Some(server) => server,
             None => self.connect("").await?,
         };
-        let mut current = server.current_database().await?;
-        let databases = server.databases().await?;
+        // Together, because each answer on its own takes a whole trip to the server.
+        let (current, databases, empty_databases) =
+            tokio::join!(server.current_database(), server.databases(), server.empty_databases());
+        let (mut current, databases) = (current?, databases?);
         // Without the answer every database has a row of its own.
-        let empty_databases = server.empty_databases().await.unwrap_or_default();
+        let empty_databases = empty_databases.unwrap_or_default();
         // Without a name these list the tables of every database at once.
         let lists_everything =
             matches!(server.engine(), Engine::MySql | Engine::ClickHouse | Engine::Cassandra);

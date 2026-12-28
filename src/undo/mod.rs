@@ -110,6 +110,11 @@ impl LossAccepted {
         Self(())
     }
 
+    /// The person said yes to several statements at once.
+    pub fn for_next_statement(&self) -> Self {
+        Self(())
+    }
+
     #[cfg(any(test, all(feature = "driver", debug_assertions)))]
     pub fn for_test() -> Self {
         Self(())

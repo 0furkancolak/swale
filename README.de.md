@@ -22,7 +22,7 @@ Eine Desktop-App für Ihre Datenbanken, die jede Änderung zeigt, bevor sie läu
 
 Sie arbeiten mit mehreren Arten von Datenbanken, jede mit eigenem Werkzeug, und eines der offenen Fenster ist die Produktion. Ein vergessenes `WHERE` genügt, um Daten zu verlieren.
 
-Nafru Swale öffnet PostgreSQL ebenso wie Redis in einem Fenster. Jede Änderung wartet auf eine Prüfung, die den Befehl und die Zahl der Zeilen zeigt. Eine Verbindung, die als Produktion oder gar nicht markiert ist, öffnet schreibgeschützt. Viele Änderungen lassen sich sieben Tage lang zurücknehmen, und wenn das nicht geht, sagt es die Prüfung vor der Ausführung. Geschrieben in Rust mit [GPUI](https://gpui.rs).
+Nafru Swale öffnet PostgreSQL ebenso wie Redis in einem Fenster. In einer Entwicklungsdatenbank laufen Abfragen sofort. Überall sonst wartet jede Änderung auf eine Prüfung, die den Befehl und die Zahl der Zeilen zeigt, und eine nicht markierte Verbindung gilt als Produktion. Viele Änderungen lassen sich sieben Tage lang zurücknehmen, und wenn das nicht geht, sagt es die Prüfung vor der Ausführung. Geschrieben in Rust mit [GPUI](https://gpui.rs).
 
 ## Funktionen
 
@@ -34,7 +34,7 @@ Nafru Swale öffnet PostgreSQL ebenso wie Redis in einem Fenster. Jede Änderung
 - **Diagramme.** Tabellen und ihre Beziehungen, Entwürfe in DBML und die Schritte, die einen Entwurf in eine Datenbank bringen.
 - **Eine Ansicht für jede Art.** Ein Baum der Schlüssel für Redis, Dokumente für MongoDB und Qdrant.
 - **SSH-Tunnel.** Über das `ssh` Ihres Rechners, `~/.ssh/config`, der Agent und ProxyCommand funktionieren also weiter.
-- **Claude als Assistent, wenn Sie möchten.** Mit Ihrem eigenen API-Schlüssel schreibt, erklärt oder korrigiert er eine Abfrage. Zeilen sieht er nie, und nichts davon läuft von selbst. Ein lokaler MCP-Server kann anderen Clients die Struktur anbieten und ist standardmäßig aus.
+- **Claude, Codex oder Cursor als Assistent, wenn Sie möchten.** Ask öffnet das Programm, das Sie schon nutzen, neben der Abfrage, mit Ihrem Abo, und es schreibt in die Abfragedatei. Ohne ein solches Programm genügt ein API-Schlüssel für Claude. Bevor es Zeilen einer Produktionsdatenbank liest, fragt es Sie, und nichts davon läuft von selbst. Ein lokaler MCP-Server kann anderen Clients die Struktur anbieten und ist standardmäßig aus.
 
 Passwörter bleiben im Schlüsselbund des Systems und werden nie in eine lesbare Datei geschrieben. [docs/SAFETY.md](docs/SAFETY.md) (auf Englisch) enthält alle Regeln und wovor Nafru Swale nicht schützen kann.
 
@@ -95,7 +95,7 @@ cargo run --release
 ## Schnellstart
 
 1. Öffnen Sie "Add connection". Datenbanken, die auf Ihrem Rechner laufen, auch in Containern, stehen dort. Ein Klick meldet Sie an, fehlt ein Passwort, öffnet sich das Formular.
-2. Markieren Sie die Verbindung als Development, Staging oder Production. Ohne Markierung gilt sie als Produktion und öffnet schreibgeschützt. Wenn Sie ihren Namen eintippen, ist das Schreiben für 15 Minuten freigegeben.
+2. Markieren Sie die Verbindung als Development, Staging oder Production. Ohne Markierung gilt sie als Produktion. Sie sehen jede Änderung, bevor sie läuft, und in der Produktion braucht KI für jeden Schritt Ihr Ja.
 3. Wählen Sie eine Tabelle im Baum und tippen Sie in eine Zelle, um sie zu ändern. Geschrieben wird noch nichts.
 4. Beim Speichern öffnet sich die Prüfung. Sie zeigt den Befehl und die betroffenen Zeilen, und nur Sie können bestätigen.
 5. Die Seite Changes listet auf, was gelaufen ist, und nimmt es zurück, wo das möglich ist.

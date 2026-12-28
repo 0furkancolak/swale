@@ -67,7 +67,7 @@ fn save_connections(folder: &Path, access: &str) {
     let file = folder.join("shop.db");
     let connections = json!([
         // SQLite has no password, so the keychain has nothing under these names.
-        { "id": "mcp-test-shop", "name": "Shop", "url": swale::connection_url::ConnectionUrl::of_file(&file).unwrap().to_url().unwrap(), "client_access": access },
+        { "id": "mcp-test-shop", "name": "Shop", "url": swale::connection_url::ConnectionUrl::of_file(&file).unwrap().to_url().unwrap(), "client_access": access, "environment": "Development" },
         { "id": "mcp-test-hidden", "name": "Hidden payroll", "url": "postgres://boss@payroll.internal/pay" },
         { "id": "mcp-test-remote", "name": "pay on payroll.internal", "url": "postgres://boss@payroll.internal/pay",
           "client_access": "Structure" },
@@ -77,7 +77,7 @@ fn save_connections(folder: &Path, access: &str) {
 
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("mcp") {
-        return swale::mcp::serve().unwrap();
+        return swale::mcp::serve(std::env::args().skip(2)).unwrap();
     }
     // A server that never answers must not hold up every other test.
     std::thread::spawn(|| {
@@ -153,6 +153,10 @@ fn a_client_sees_what_was_allowed_and_changes_nothing() {
     let written = fs::read_to_string(files.next().unwrap().unwrap().path()).unwrap();
     assert!(written.contains("drop table orders") && written.contains("\"client\": \"test\""), "{written}");
     assert!(files.next().is_none());
+    let id = text.rsplit(' ').next().unwrap().to_owned();
+    let (outcome, is_error) = client.call("proposal_outcome", json!({ "id": id }));
+    assert!(!is_error && outcome.contains("still waits"), "{outcome}");
+    assert!(client.call("proposal_outcome", json!({ "id": "../connections" })).1);
 
     // The second permission counts at once, without starting again, and so does taking it back.
     save_connections(&folder, "Rows");

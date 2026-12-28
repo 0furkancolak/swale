@@ -12,7 +12,7 @@ use gpui_kit::{
         input::Input,
         label::Label,
         scroll::ScrollbarMode,
-        table::{Column, ColumnSort, DataTable, TableDelegate, TableState},
+        table::{Column, ColumnSort, DataTable, TableDelegate, TableEvent, TableState},
         tooltip::Tooltip,
     },
     prelude::FluentBuilder as _,
@@ -23,15 +23,16 @@ use super::{
     cell_block::{self, Cell, CellSelection},
     changes::RowPlace,
     editing::{self, Direction, Editing},
-    format::{format_count_of, push_cell},
+    format::{format_count_of, is_code, push_cell, shorten_middle},
     grid_menu::{CellMenu, open_column_menu, open_on_right_click, under_cell},
     rows::{MAX_BYTES, Rows, start_of},
 };
 use crate::{
     db::{
-        self, MAX_CELL_CHARS, Page, Position, QueryResult, Row, Selection, Server, Sort, Table,
+        self, Engine, MAX_CELL_CHARS, Page, Position, QueryResult, Row, Selection, Server, Sort, Table,
         details::references::Reference,
         edit::{Access, is_cut, row_key},
+        sql::name_for,
         words::Words,
     },
     filter::{Condition, Filters, Operator, can_filter_by_column},
@@ -39,10 +40,18 @@ use crate::{
     workbench::session::ColumnLayout,
 };
 
-const CHARACTER_WIDTH: Pixels = px(7.4);
-const CELL_SIDE: Pixels = px(12.);
-const MIN_COLUMN_WIDTH: Pixels = px(80.);
+const CELL_SIDE: Pixels = px(9.);
+const MIN_COLUMN_WIDTH: Pixels = px(32.);
 const MAX_COLUMN_WIDTH: Pixels = px(340.);
+/// The button for the order, which the table draws at the end of each header.
+const SORT_ICON: Pixels = px(16.);
+/// In front of the type and of the mark of a key.
+const HEADER_GAP: Pixels = px(6.);
+const KEY_MARK: Pixels = px(12.);
+/// The button that shows the whole of values nobody reads, such as UUIDs.
+const WIDTH_BUTTON: Pixels = px(12.);
+/// Of such a value: four at the start, the ellipsis and four at the end.
+const SHORT_CODE_CHARS: usize = 9;
 pub const KEY_CONTEXT: &str = "SwaleGrid";
 /// For keys that would otherwise be missing in the text that is being typed.
 const NOT_TYPING: &str = "SwaleGrid && !Input";
@@ -110,6 +119,13 @@ pub fn init(cx: &mut App) {
 pub fn new_grid_state(window: &mut Window, cx: &mut Context<TableState<Grid>>) -> TableState<Grid> {
     cx.subscribe_in(&cx.entity(), window, open_on_right_click).detach();
     cx.subscribe(&cx.entity(), cell_block::on_table_event).detach();
+    cx.subscribe(&cx.entity(), |table, _, event, cx| {
+        if let TableEvent::ColumnWidthsChanged(widths) = event {
+            table.delegate_mut().set_column_widths(widths);
+            cx.notify();
+        }
+    })
+    .detach();
     TableState::new(Grid::default(), window, cx)
         .col_selectable(false)
         .cell_selectable(true)
@@ -238,6 +254,12 @@ pub struct OpenReference {
 
 impl EventEmitter<OpenReference> for TableState<Grid> {}
 
+/// A statement for the editor, where the person finishes and runs it. For every row that the filter leaves.
+#[derive(Clone, Debug)]
+pub struct WriteStatement(pub String);
+
+impl EventEmitter<WriteStatement> for TableState<Grid> {}
+
 /// The person wants to see only the rows like this one.
 #[derive(Clone, Debug)]
 pub struct FilterBy(pub Condition);
@@ -266,10 +288,20 @@ enum CellText<'a> {
     Missing(&'static str),
 }
 
+/// The two widths of a column that holds codes such as UUIDs.
+struct CodeColumn {
+    short: Pixels,
+    whole: Pixels,
+}
+
 #[derive(Default)]
 pub struct Grid {
     pub columns: Vec<db::Column>,
     column_widths: Vec<Pixels>,
+    /// None for columns that people read.
+    code_columns: Vec<Option<CodeColumn>>,
+    /// Of the letters in the cells.
+    character_width: Pixels,
     /// The columns on screen from the left, by their place in `columns`. The table only knows the places in here.
     shown: Vec<usize>,
     layout: ColumnLayout,
@@ -299,25 +331,26 @@ pub struct Grid {
 }
 
 impl Grid {
-    pub fn of_table(server: Arc<Server>, table: Table, access: Access, first_page: Page) -> Self {
+    pub fn of_table(server: Arc<Server>, table: Table, access: Access, first_page: Page, cx: &App) -> Self {
         let mut grid = Self::with_rows(table.columns.clone(), &first_page.rows);
         grid.next = first_page.next;
         grid.source = Some(Source { server, table });
         grid.editing.access = Some(access);
+        grid.fit_columns(cx);
         grid
     }
 
-    pub fn of_result(result: QueryResult) -> Self {
+    pub fn of_result(result: QueryResult, cx: &App) -> Self {
         let mut grid = Self::with_rows(result.columns, &result.rows);
         grid.rows.shrink();
         grid.is_partial_answer = result.is_cut;
+        grid.fit_columns(cx);
         grid
     }
 
     fn with_rows(columns: Vec<db::Column>, rows: &[db::Row]) -> Self {
         let mut grid = Self { rows: Rows::new(columns.len()), columns, ..Self::default() };
         rows.iter().for_each(|row| grid.rows.push(row));
-        grid.column_widths = grid.fit_columns();
         grid.shown = (0..grid.columns.len()).collect();
         grid
     }
@@ -436,6 +469,29 @@ impl Grid {
     }
 
     /// Fails when this holds less than the server gave.
+    /// An UPDATE of one column, or a DELETE, for all rows of the table that the filter leaves, also the ones that are
+    /// not loaded. None where rows cannot be changed.
+    pub fn statement_for_all(&self, column: Option<usize>) -> Option<String> {
+        let source = self.source.as_ref()?;
+        let engine = source.server.engine();
+        // A mutation of ClickHouse is no simple UPDATE.
+        if !matches!(engine, Engine::Postgres | Engine::MySql | Engine::Sqlite)
+            || !self.editing.can_add_rows()
+        {
+            return None;
+        }
+        let relation = &source.table.relation;
+        let name = format!("{}.{}", name_for(engine, &relation.schema), name_for(engine, &relation.name));
+        let start = match column {
+            Some(column) if !self.editing.is_column_open(column) => return None,
+            Some(column) => format!("UPDATE {name}\nSET {} = ''", name_for(engine, self.column_name(column))),
+            None => format!("DELETE FROM {name}"),
+        };
+        // The one that the rows on screen were read with.
+        let filter = &self.selection.filter;
+        Some(if filter.trim().is_empty() { start } else { format!("{start}\nWHERE {filter}") })
+    }
+
     pub fn exported(&self) -> anyhow::Result<Exported> {
         if let Some(Source { server, table }) = self.source.clone() {
             return Ok(Exported::Table { server, table, selection: self.selection.clone() });
@@ -666,19 +722,98 @@ impl Grid {
         (0..self.rows.len()).filter_map(|row| self.key_of(&self.rows.row(row))).collect()
     }
 
-    /// Wide enough for the header and the rows of the first page.
-    fn fit_columns(&self) -> Vec<Pixels> {
-        let columns = self.columns.iter().enumerate();
-        columns
-            .map(|(index, column)| {
-                let header = column.name.chars().count() + column.data_type.chars().count() + 4;
-                let values = (0..self.rows.len()).filter_map(|row| self.rows.get(row, index));
-                let longest_value =
-                    values.map(|value| value.chars().take(MAX_CELL_CHARS).count()).max().unwrap_or(0);
-                let content = CHARACTER_WIDTH * header.max(longest_value) as f32;
-                (content + CELL_SIDE * 2.).clamp(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH)
-            })
-            .collect()
+    /// Just wide enough for the name and the rows of the first page. The type of a column gets no room of its own.
+    fn fit_columns(&mut self, cx: &App) {
+        self.character_width = character_width(cx);
+        self.code_columns = (0..self.columns.len()).map(|_| None).collect();
+        let widths = (0..self.columns.len()).map(|index| {
+            let longest_value = (0..self.rows.len())
+                .map(|row| self.rows.get(row, index).map_or("NULL".len(), |value| value.chars().count()))
+                .max()
+                .unwrap_or(0);
+            self.width_for(index, longest_value.min(MAX_CELL_CHARS))
+        });
+        self.column_widths = widths.collect();
+        for index in 0..self.columns.len() {
+            if self.holds_codes(index) {
+                self.shorten_codes(index);
+            }
+        }
+    }
+
+    fn width_for(&self, column: usize, characters: usize) -> Pixels {
+        let content = self.character_width * characters as f32;
+        let width = content.max(self.header_width(column)) + CELL_SIDE * 2.;
+        // Whole pixels, so that rounding never cuts the last letter.
+        width.ceil().clamp(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH)
+    }
+
+    /// Whether most values are such as nobody reads. An answer with nothing else is there for them.
+    fn holds_codes(&self, column: usize) -> bool {
+        if self.columns.len() == 1 || self.columns[column].is_numeric {
+            return false;
+        }
+        let values = || (0..self.rows.len()).filter_map(|row| self.rows.get(row, column));
+        values().filter(|value| is_code(value)).count() * 2 > values().count()
+    }
+
+    fn shorten_codes(&mut self, column: usize) {
+        let whole = self.column_widths[column];
+        // The header of such a column has one button more.
+        self.code_columns[column] = Some(CodeColumn { short: whole, whole });
+        let short = self.width_for(column, SHORT_CODE_CHARS);
+        if short < whole {
+            self.code_columns[column] = Some(CodeColumn { short, whole });
+            self.column_widths[column] = short;
+        } else {
+            self.code_columns[column] = None;
+        }
+    }
+
+    fn shows_whole_codes(&self, column: usize) -> bool {
+        self.code_columns[column].as_ref().is_some_and(|code| self.column_widths[column] >= code.whole)
+    }
+
+    fn toggle_codes(&mut self, column: usize) {
+        let shows_whole = self.shows_whole_codes(column);
+        let Some(code) = &self.code_columns[column] else { return };
+        let name = &self.columns[column].name;
+        if shows_whole {
+            self.column_widths[column] = code.short;
+            self.chosen_widths.remove(name);
+        } else {
+            self.column_widths[column] = code.whole;
+            self.chosen_widths.insert(name.clone(), f32::from(code.whole));
+        }
+    }
+
+    /// How much of a code is shown. None for columns that people read.
+    fn code_chars(&self, column: usize) -> Option<usize> {
+        let code = self.code_columns[column].as_ref()?;
+        let width = self.column_widths[column];
+        // A little more than none, because the division can end just under a whole number.
+        let room = ((width - CELL_SIDE * 2.) / self.character_width + 0.01).max(0.) as usize;
+        // A long name makes room that would only show more of what nobody reads.
+        Some(if width <= code.short { room.min(SHORT_CODE_CHARS) } else { room })
+    }
+
+    /// What the header needs without the type.
+    fn header_width(&self, column: usize) -> Pixels {
+        let name = &self.columns[column].name;
+        let has_mark = self.source.as_ref().is_some_and(|source| {
+            // `key_mark` shows it once the partition key is read.
+            source.server.engine() == Engine::Cassandra
+                && source.table.key.iter().any(|key| key.name == *name)
+        });
+        let mark = if has_mark { HEADER_GAP + KEY_MARK } else { px(0.) };
+        let button = if self.code_columns[column].is_some() { HEADER_GAP + WIDTH_BUTTON } else { px(0.) };
+        self.character_width * name.chars().count() as f32 + mark + button + SORT_ICON
+    }
+
+    fn has_room_for_type(&self, column: usize) -> bool {
+        let data_type = self.character_width * self.columns[column].data_type.chars().count() as f32;
+        let needed = self.header_width(column) + HEADER_GAP + data_type + CELL_SIDE * 2.;
+        needed <= self.column_widths[column]
     }
 
     fn render_cell_editor(
@@ -822,18 +957,44 @@ impl TableDelegate for Grid {
                 }),
             )
             .min_w_0()
-            .gap_1p5()
+            .gap(HEADER_GAP)
             .text_xs()
             .when(info.is_numeric, |this| this.justify_end())
             .child(div().truncate().font_medium().text_color(cx.theme().foreground).child(info.name.clone()))
-            .child(div().min_w_0().truncate().child(info.data_type.clone()))
+            .when(self.has_room_for_type(index), |this| {
+                this.child(div().flex_shrink_0().child(info.data_type.clone()))
+            })
             .children(self.key_mark(index).map(|(icon, meaning)| {
                 div()
                     .id(("key-mark", index))
                     .flex_shrink_0()
-                    .child(Icon::new(icon).with_size(px(12.)))
+                    .child(Icon::new(icon).with_size(KEY_MARK))
                     .tooltip(move |window, cx| Tooltip::new(meaning).build(window, cx))
             }))
+            .when(self.code_columns[index].is_some(), |this| {
+                let (icon, label) = if self.shows_whole_codes(index) {
+                    (IconName::ChevronsRightLeft, "Shorten the values")
+                } else {
+                    (IconName::ChevronsLeftRight, "Show the whole values")
+                };
+                this.child(
+                    div()
+                        .id(("whole-values", index))
+                        .test_support()
+                        .role(Role::Button)
+                        .aria_label(label)
+                        .flex_shrink_0()
+                        .cursor_pointer()
+                        .child(Icon::new(icon).with_size(WIDTH_BUTTON))
+                        .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
+                        .on_click(cx.listener(move |table, _, _, cx| {
+                            cx.stop_propagation();
+                            table.delegate_mut().toggle_codes(index);
+                            table.refresh(cx);
+                            cx.notify();
+                        })),
+                )
+            })
     }
 
     fn render_td(
@@ -867,6 +1028,9 @@ impl TableDelegate for Grid {
             CellText::Value(value) => {
                 let mut line = String::new();
                 push_cell(&mut line, value);
+                if let Some(characters) = self.code_chars(column) {
+                    line = shorten_middle(&line, characters);
+                }
                 text.when(is_number, |this| this.text_color(theme::number()))
                     .when(reference.is_some(), |this| this.text_color(cx.theme().link))
                     .when(is_repeated, |this| this.text_color(theme::faint()))
@@ -954,6 +1118,15 @@ impl TableDelegate for Grid {
     fn load_more(&mut self, _: &mut Window, cx: &mut Context<TableState<Self>>) {
         self.load_next_page(cx);
     }
+}
+
+/// Of the font in the cells, which gives every letter the same width.
+fn character_width(cx: &App) -> Pixels {
+    let theme = cx.theme();
+    // What `text_xs` makes of it.
+    let size = theme.font_size * 0.75;
+    let font = cx.text_system().resolve_font(&font(theme.mono_font_family.clone()));
+    cx.text_system().ch_advance(font, size).unwrap_or(size * 0.6)
 }
 
 /// Reaches over the space at both sides of a cell.

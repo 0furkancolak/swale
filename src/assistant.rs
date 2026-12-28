@@ -2,6 +2,7 @@
 //! never a row. Nothing it writes runs by itself.
 
 pub mod program;
+pub mod session;
 
 use std::{fmt::Write as _, fs, path::PathBuf};
 
@@ -17,9 +18,11 @@ use anyhow::{Context as _, Result, anyhow};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::json;
 
+use self::program::Agent;
 use crate::{
     connections::data_folder,
     db::Engine,
+    platform::THIS_COMPUTER,
     secrets::{self, Secret},
 };
 
@@ -68,42 +71,47 @@ impl Model {
     }
 }
 
-/// How Claude is asked.
+/// Who is asked, and how.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reach {
     /// The program that the person installed and signed in to.
-    ClaudeProgram,
+    Program(Agent),
+    /// Claude, with a key.
     ApiKey,
 }
 
 impl Reach {
-    /// An app that is given to others may not count on the subscription of the person, see `docs/SAFETY.md`.
-    pub const ALL: &[Self] =
-        if cfg!(feature = "own-claude") { &[Self::ClaudeProgram, Self::ApiKey] } else { &[Self::ApiKey] };
+    pub const ALL: [Self; 4] = [
+        Self::Program(Agent::Claude),
+        Self::Program(Agent::Codex),
+        Self::Program(Agent::Cursor),
+        Self::ApiKey,
+    ];
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::ClaudeProgram if cfg!(windows) => "Claude on this PC",
-            Self::ClaudeProgram if cfg!(target_os = "macos") => "Claude on this Mac",
-            Self::ClaudeProgram => "Claude on this computer",
-            Self::ApiKey => "API key",
+            Self::Program(agent) => format!("{} on {THIS_COMPUTER}", agent.name()),
+            Self::ApiKey => "Claude with an API key".into(),
         }
     }
 
     fn id(self) -> &'static str {
         match self {
-            Self::ClaudeProgram => "program",
+            Self::Program(Agent::Claude) => "program",
+            Self::Program(Agent::Codex) => "codex",
+            Self::Program(Agent::Cursor) => "cursor",
             Self::ApiKey => "key",
         }
     }
 
-    /// The one chosen last, or the program when there is one.
+    /// The one chosen last, or the first program that is installed.
     pub fn load() -> Self {
         let saved =
-            read_choice(REACH_FILE).and_then(|id| Self::ALL.iter().copied().find(|reach| reach.id() == id));
-        let has_program = Self::ALL.contains(&Self::ClaudeProgram) && program::path().is_some();
-        let usual = if has_program { Self::ClaudeProgram } else { Self::ApiKey };
-        saved.unwrap_or(usual)
+            read_choice(REACH_FILE).and_then(|id| Self::ALL.into_iter().find(|reach| reach.id() == id));
+        saved.unwrap_or_else(|| {
+            let installed = Agent::ALL.into_iter().find(|agent| agent.path().is_some());
+            installed.map_or(Self::ApiKey, Self::Program)
+        })
     }
 
     pub fn save(self) -> Result<()> {
@@ -113,10 +121,7 @@ impl Reach {
     /// Why it does not work yet, and what helps. None when it works. Takes a second, because it starts the program.
     pub async fn problem(self) -> Option<String> {
         match self {
-            Self::ClaudeProgram => match program::path() {
-                Some(program) => program::problem(&program).await,
-                None => Some(NO_PROGRAM.into()),
-            },
+            Self::Program(agent) => agent.problem().await,
             Self::ApiKey => match tokio::task::spawn_blocking(has_key).await {
                 Ok(Ok(true)) => None,
                 Ok(Ok(false)) => {
@@ -128,14 +133,6 @@ impl Reach {
         }
     }
 }
-
-const NO_PROGRAM: &str = if cfg!(windows) {
-    "Claude Code was not found on this PC. Install it or choose its claude.exe in the settings."
-} else if cfg!(not(target_os = "macos")) {
-    "Claude Code was not found on this computer. Install it or choose its file in the settings."
-} else {
-    "Claude Code was not found on this Mac. Install it or choose its file in the settings."
-};
 
 /// Claude, ready to be asked.
 pub enum Claude {
@@ -191,8 +188,11 @@ pub fn remove_key() -> Result<()> {
 
 /// Claude in the way the person chose. Blocks while the keychain asks for permission.
 pub fn claude() -> Result<Claude, AskError> {
-    if Reach::load() == Reach::ClaudeProgram {
-        let program = program::path().ok_or_else(|| AskError::Failed(anyhow!(NO_PROGRAM)))?;
+    // An app that is given to others may not ask with the subscription of the person by itself, see `docs/SAFETY.md`.
+    // Beside a query the program runs in a terminal, where the person uses it.
+    if cfg!(feature = "own-claude") && Reach::load() == Reach::Program(Agent::Claude) {
+        let not_found = || AskError::Failed(anyhow!(Agent::Claude.not_found()));
+        let program = Agent::Claude.path().ok_or_else(not_found)?;
         return Ok(Claude::Program(program));
     }
     let key = secrets::read_item(KEY_NAME).map_err(AskError::Failed)?;
@@ -274,7 +274,23 @@ fn explain_failure(error: CallError) -> AskError {
 }
 
 fn instructions(engine: Engine, schema: &str) -> String {
-    let language = match engine {
+    let language = language(engine);
+    format!(
+        "You help someone work with a {engine} database inside Swale, a database browser.\n\
+         A query is {language}. It runs only after the person reads it and presses Run, in a session that \
+         cannot write. If they ask for a change to data or structure, write the statement and say that it has \
+         to be run elsewhere.\n\
+         Use only names from the schema below. If something needed is missing there, say so and leave the query \
+         empty.\n\
+         Write the explanation in the language of the request.\n\n\
+         <schema>\n{schema}</schema>",
+        engine = engine.label(),
+    )
+}
+
+/// What one query is there.
+fn language(engine: Engine) -> String {
+    match engine {
         Engine::Postgres | Engine::MySql | Engine::ClickHouse | Engine::Sqlite | Engine::SqlServer => {
             format!("one {} statement", engine.label())
         }
@@ -290,18 +306,7 @@ fn instructions(engine: Engine, schema: &str) -> String {
         Engine::Qdrant => {
             "one Qdrant REST request: the method and path on the first line, a JSON body below".to_owned()
         }
-    };
-    format!(
-        "You help someone work with a {engine} database inside Swale, a database browser.\n\
-         A query is {language}. It runs only after the person reads it and presses Run, in a session that \
-         cannot write. If they ask for a change to data or structure, write the statement and say that it has \
-         to be run elsewhere.\n\
-         Use only names from the schema below. If something needed is missing there, say so and leave the query \
-         empty.\n\
-         Write the explanation in the language of the request.\n\n\
-         <schema>\n{schema}</schema>",
-        engine = engine.label(),
-    )
+    }
 }
 
 fn question_text(question: &Question) -> String {

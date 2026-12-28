@@ -22,7 +22,7 @@ Her değişikliği çalışmadan önce gösteren ve birçoğunu yedi gün içind
 
 Birden çok veritabanı türüyle, her biri için ayrı bir araçla çalışırsınız ve açık pencerelerden biri canlı veritabanıdır. Unutulan bir `WHERE` veri kaybetmeye yeter.
 
-Nafru Swale, PostgreSQL'i de Redis'i de aynı pencerede açar. Her değişiklik, çalışacak komutu ve satır sayısını gösteren bir onayı bekler. Canlı olarak işaretlenen ya da hiç işaretlenmeyen bağlantı salt okunur açılır. Birçok değişiklik yedi gün içinde geri alınabilir, alınamayacak olan çalışmadan önce onay penceresinde belirtilir. Rust ve [GPUI](https://gpui.rs) ile yazıldı.
+Nafru Swale, PostgreSQL'i de Redis'i de aynı pencerede açar. Geliştirme veritabanında sorgular hemen çalışır. Diğerlerinde her değişiklik, çalışacak komutu ve satır sayısını gösteren bir onayı bekler; hiç işaretlenmeyen bağlantı canlı sayılır. Birçok değişiklik yedi gün içinde geri alınabilir, alınamayacak olan çalışmadan önce onay penceresinde belirtilir. Rust ve [GPUI](https://gpui.rs) ile yazıldı.
 
 ## Özellikler
 
@@ -34,7 +34,7 @@ Nafru Swale, PostgreSQL'i de Redis'i de aynı pencerede açar. Her değişiklik,
 - **Diyagramlar.** Tablolar ve ilişkileri, DBML ile tasarımlar ve tasarımı veritabanına taşıyan adımlar.
 - **Her türe kendi görünümü.** Redis için anahtar ağacı, MongoDB ve Qdrant için belgeler.
 - **SSH tünelleri.** Bilgisayarınızdaki `ssh` kullanılır, bu yüzden `~/.ssh/config`, agent ve ProxyCommand çalışmaya devam eder.
-- **İsteğe bağlı yardımcı: Claude.** Kendi API anahtarınızla sorgu yazar, açıklar veya düzeltir. Satırları hiç görmez, yazdığı hiçbir şey kendiliğinden çalışmaz. Yerel bir MCP sunucusu yapıyı başka istemcilere sunabilir, varsayılan olarak kapalıdır.
+- **İsteğe bağlı yardımcı: Claude, Codex ya da Cursor.** Ask, bilgisayarınızda kullandığınız programı kendi aboneliğinizle sorgunun yanında açar ve program sorgu dosyasına yazar. Hiçbiri yoksa Claude API anahtarı kullanılır. Canlı bir veritabanının satırlarını okumadan önce size sorar, yazdığı hiçbir şey kendiliğinden çalışmaz. Yerel bir MCP sunucusu yapıyı başka istemcilere sunabilir, varsayılan olarak kapalıdır.
 
 Parolalar sistemin anahtarlığında durur ve okunabilir bir dosyaya hiç yazılmaz. Bütün kurallar ve Nafru Swale'in koruyamadığı durumlar [docs/SAFETY.md](docs/SAFETY.md) dosyasındadır (İngilizce).
 
@@ -95,7 +95,7 @@ cargo run --release
 ## Hızlı başlangıç
 
 1. "Add connection" sayfası, bilgisayarınızda ve konteynerlerde çalışan veritabanlarını listeler. Tıklayınca giriş yapılır, parola eksikse form açılır.
-2. Bağlantı Development, Staging veya Production olarak işaretlenir. İşaretsiz bağlantı canlı sayılır ve salt okunur açılır. Adını yazmak, yazma iznini 15 dakikalığına açar.
+2. Bağlantı Development, Staging veya Production olarak işaretlenir. İşaretsiz bağlantı canlı sayılır. Her değişikliği çalışmadan önce görürsünüz, canlı bağlantıda yapay zekânın her adımı onayınızı bekler.
 3. Ağaçtan bir tablo seçip hücreye yazarak değeri değiştirebilirsiniz. Bu aşamada veritabanına bir şey yazılmaz.
 4. Kaydedince onay penceresi açılır. Komutu ve etkileyeceği satırları gösterir, yalnızca siz onaylayabilirsiniz.
 5. Changes sayfası çalışanları listeler ve mümkün olanları geri alır.

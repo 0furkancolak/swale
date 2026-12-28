@@ -13,9 +13,10 @@ mod tests;
 mod words;
 
 use std::{
+    collections::VecDeque,
     fmt,
     sync::{
-        Arc, Mutex, PoisonError,
+        Arc,
         atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
@@ -38,8 +39,6 @@ use crate::{
     view::Confirmed,
 };
 
-/// How long a protected connection stays unlocked.
-pub const UNLOCKED_FOR: Duration = Duration::from_secs(15 * 60);
 /// An approval is used right away. One that is still around after this long belongs to something that hung.
 const APPROVAL_LIFETIME: Duration = Duration::from_secs(60);
 
@@ -84,30 +83,41 @@ impl fmt::Display for NeedsApproval {
 
 impl std::error::Error for NeedsApproval {}
 
-/// Where an open server belongs: the saved connection and the database. Copies share the unlock.
+/// Where an open server belongs: the saved connection and the database.
 #[derive(Clone, Debug)]
 pub struct Place {
     pub connection: Connection,
     /// Empty when the engine has only one.
     pub database: String,
-    unlocked_until: Arc<Mutex<Option<Instant>>>,
     login_can_write: Arc<AtomicBool>,
+    /// An address on this computer can be a tunnel to production, so it counts only after a look at the port.
+    is_where_it_says: Arc<AtomicBool>,
 }
 
 impl Place {
-    /// Locked, whatever another window or an earlier session of the same connection did.
     pub fn new(connection: Connection, database: String) -> Self {
-        Self { connection, database, unlocked_until: Arc::default(), login_can_write: Arc::default() }
+        let is_where_it_says = Arc::new(AtomicBool::new(connection.port_on_this_computer().is_none()));
+        Self { connection, database, login_can_write: Arc::default(), is_where_it_says }
     }
 
-    /// Another database of the same connection. Unlocking one unlocks them all.
+    /// Another database of the same connection.
     pub fn of_database(&self, database: String) -> Self {
         Self { database, ..self.clone() }
     }
 
-    /// Whether changes need an unlock first. A connection that nobody marked yet counts as production.
+    /// Production, and what nobody marked: what Claude or a client wrote needs the name of the connection there.
     pub fn is_protected(&self) -> bool {
-        !matches!(self.connection.environment, Some(Environment::Staging | Environment::Development))
+        self.connection.is_protected()
+    }
+
+    /// Made to be changed: a query of the person runs at once there, and nothing asks twice or for a name.
+    pub fn is_development(&self) -> bool {
+        self.connection.environment == Some(Environment::Development)
+            && self.is_where_it_says.load(Ordering::Relaxed)
+    }
+
+    pub fn found_whether_it_runs_here(&self, runs_here: bool) {
+        self.is_where_it_says.store(runs_here, Ordering::Relaxed);
     }
 
     /// False as well when the server did not say.
@@ -117,28 +127,6 @@ impl Place {
 
     pub fn found_login_that_can_write(&self) {
         self.login_can_write.store(true, Ordering::Relaxed);
-    }
-
-    /// None while locked. A connection that is not protected is never locked and gives None too.
-    pub fn unlocked_for(&self) -> Option<Duration> {
-        let until = *self.unlocked_until.lock().unwrap_or_else(PoisonError::into_inner);
-        until?.checked_duration_since(Instant::now()).filter(|left| !left.is_zero())
-    }
-
-    pub fn may_write(&self) -> bool {
-        !self.is_protected() || self.unlocked_for().is_some()
-    }
-
-    pub fn lock(&self) {
-        *self.unlocked_until.lock().unwrap_or_else(PoisonError::into_inner) = None;
-    }
-
-    /// Only the approval dialog has a `Confirmed`.
-    pub fn unlock(&self, _: Confirmed, typed_name: &str) -> Result<()> {
-        ensure!(typed_name == self.connection.name, "Type the name of the connection to unlock it");
-        let until = Instant::now() + UNLOCKED_FOR;
-        *self.unlocked_until.lock().unwrap_or_else(PoisonError::into_inner) = Some(until);
-        Ok(())
     }
 }
 
@@ -230,12 +218,19 @@ impl Change {
             && !self.statements.is_empty()
             && self.more.is_none()
             && self.statements.iter().all(|statement| only_creates(engine, statement));
-        !self.can_be_undone() && !is_small_edit && !is_only_new
+        !place.is_development() && !self.can_be_undone() && !is_small_edit && !is_only_new
     }
 
     /// What the person types before something is destroyed, or changed for good. None when nothing has to be typed.
     /// What cannot be undone asks for the database, also when it is about one table.
     pub fn name_to_type(&self, engine: Engine, place: &Place) -> Option<String> {
+        if place.is_development() {
+            return None;
+        }
+        // One name at most, and here it says where this runs.
+        if self.author != Author::Person && place.is_protected() {
+            return Some(place.connection.name.clone());
+        }
         if !self.needs_two_steps(engine, place) && self.class(engine) != Class::Destroys {
             return None;
         }
@@ -290,7 +285,6 @@ impl Approval {
             change.more.is_none() || change.author == Author::Person,
             "This change is too long to be read whole"
         );
-        ensure!(place.may_write(), "{} is locked", place.connection.name);
         let safeguard = match change.can_be_undone() {
             true => Safeguard::Keep,
             false => Safeguard::LossAccepted(LossAccepted::give(confirmed)),
@@ -316,11 +310,6 @@ impl Approval {
         ensure!(
             self.given.elapsed() < APPROVAL_LIFETIME,
             "The approval is too old, so nothing was sent. Review the change again"
-        );
-        ensure!(
-            self.place.may_write(),
-            "{} is locked again, so nothing was sent",
-            self.place.connection.name
         );
         let engine = server.engine();
         let Self { change, place, safeguard, record_id, is_logged, .. } = self;
@@ -364,6 +353,51 @@ impl Approval {
         let mut approval = Self::for_test(server, statements, None);
         approval.change.more = more;
         Self { safeguard: Safeguard::Keep, ..approval }
+    }
+}
+
+/// One yes to several statements that run one after the other. Each has an approval and a record of its own.
+#[derive(Default)]
+pub struct Approvals(VecDeque<Approval>);
+
+impl Approvals {
+    pub fn one(approval: Approval) -> Self {
+        Self(VecDeque::from([approval]))
+    }
+
+    /// From the yes to all of `changes` together. Each has one statement, in the order that was shown.
+    pub fn split(whole: Approval, changes: Vec<Change>) -> Result<Self> {
+        let statements = changes.iter().flat_map(|change| &change.statements);
+        ensure!(
+            whole.change.more.is_none() && whole.change.statements.iter().eq(statements),
+            "The statements are no longer the ones that were approved, so nothing was sent"
+        );
+        let approvals = changes.into_iter().map(|change| {
+            let safeguard = match &whole.safeguard {
+                Safeguard::LossAccepted(accepted) if !change.can_be_undone() => {
+                    Safeguard::LossAccepted(accepted.for_next_statement())
+                }
+                _ => Safeguard::Keep,
+            };
+            Approval {
+                change,
+                place: whole.place.clone(),
+                server: whole.server.clone(),
+                given: whole.given,
+                safeguard,
+                record_id: undo::Store::new_id(),
+                is_logged: whole.is_logged,
+            }
+        });
+        Ok(Self(approvals.collect()))
+    }
+
+    /// The approval of this statement, if its turn has come. Its time begins now, because the statements before it
+    /// may have taken long.
+    pub fn next_for(&mut self, statement: &str) -> Option<Approval> {
+        let is_next = self.0.front().is_some_and(|next| next.change.statements == [statement]);
+        let next = is_next.then(|| self.0.pop_front()).flatten()?;
+        Some(Approval { given: Instant::now(), ..next })
     }
 }
 

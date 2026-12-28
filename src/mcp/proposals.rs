@@ -4,7 +4,7 @@ use std::{
     fs,
     io::ErrorKind,
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context as _, Result, bail};
@@ -17,6 +17,9 @@ pub const MAX_CHARS: usize = 20_000;
 /// Nobody goes through more, and a client in a loop must not fill the disk.
 const MAX_WAITING: usize = 50;
 const EXTENSION: &str = "json";
+const OUTCOME: &str = "outcome";
+/// Nobody asks about an older one.
+const KEEPS_OUTCOMES: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Proposal {
@@ -45,7 +48,11 @@ impl Proposal {
 }
 
 pub fn folder() -> Result<PathBuf> {
-    Ok(data_folder()?.join("proposals"))
+    Ok(folder_in(&data_folder()?))
+}
+
+pub fn folder_in(data_folder: &Path) -> PathBuf {
+    data_folder.join("proposals")
 }
 
 /// The oldest first. A file that cannot be read is left out, because anyone running as this user can put one there.
@@ -72,7 +79,60 @@ pub fn add(folder: &Path, proposal: &Proposal) -> Result<()> {
     if files(folder)?.len() >= MAX_WAITING {
         bail!("{MAX_WAITING} proposals already wait for the person. Ask them to look at those first");
     }
+    forget_old_outcomes(folder);
     write_private_file(&file_of(folder, &proposal.id), &serde_json::to_vec_pretty(proposal)?)
+}
+
+/// For the client that proposed it. Never the error of the server, which can name hosts and values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Ran,
+    Failed,
+    Dropped,
+}
+
+impl Outcome {
+    fn text(self) -> &'static str {
+        match self {
+            Self::Ran => "The person ran it",
+            Self::Failed => "The person ran it, and it failed. They see the error in Swale",
+            Self::Dropped => "The person did not want it, and nothing ran",
+        }
+    }
+}
+
+pub fn note_outcome(folder: &Path, proposal: &Proposal, outcome: Outcome) -> Result<()> {
+    write_private_file(&folder.join(&proposal.id).with_added_extension(OUTCOME), outcome.text().as_bytes())
+}
+
+/// What became of a proposal.
+pub fn outcome(folder: &Path, id: &str) -> Result<String> {
+    // It comes from a client, so it must not lead out of the folder.
+    if id.is_empty() || !id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-') {
+        bail!("There is no proposal with this id");
+    }
+    if file_of(folder, id).exists() {
+        return Ok("It still waits for the person. Nothing has run".to_owned());
+    }
+    fs::read_to_string(folder.join(id).with_added_extension(OUTCOME))
+        .context("There is no proposal with this id, or it is older than a day")
+}
+
+fn forget_old_outcomes(folder: &Path) {
+    let files = fs::read_dir(folder).into_iter().flatten().filter_map(|entry| Some(entry.ok()?.path()));
+    for file in files.filter(|file| file.extension().is_some_and(|ending| ending == OUTCOME)) {
+        let age =
+            file.metadata().and_then(|facts| facts.modified()).ok().and_then(|time| time.elapsed().ok());
+        if age.is_some_and(|age| age > KEEPS_OUTCOMES) {
+            _ = fs::remove_file(file);
+        }
+    }
+}
+
+/// The person does not want it.
+pub fn drop_it(folder: &Path, proposal: &Proposal) -> Result<()> {
+    note_outcome(folder, proposal, Outcome::Dropped)?;
+    remove(folder, proposal)
 }
 
 pub fn remove(folder: &Path, proposal: &Proposal) -> Result<()> {

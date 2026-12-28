@@ -139,7 +139,7 @@ async fn a_table_is_made_only_after_the_review(cx: &mut TestAppContext) {
     let runtime = Runtime::new().unwrap();
     let Some(server) = open_server("swale_form_test", &runtime) else { return };
     let shown = server.clone();
-    let window = open_window(&server, Environment::Development, cx, |window, cx| {
+    let window = open_window(&server, Environment::Staging, cx, |window, cx| {
         let schema = "swale_form_test".to_owned();
         TableForm::new(shown, None, vec![schema.clone()], schema, window, cx)
     });
@@ -226,9 +226,6 @@ async fn an_import_into_production_is_kept_only_at_the_end(cx: &mut TestAppConte
     wait_on_screen(window, "accept-loss", cx);
     click(window, "accept-loss", cx);
     write(window, "destroyed-name", "postgres", cx);
-    click(window, "confirm-change", cx);
-    assert!(is_on_screen(window, "confirm-change", cx), "production was written to without its name");
-    write(window, "connection-name", "shop", cx);
     click(window, "confirm-change", cx);
     wait_on_screen(window, "keep-rows", cx);
     assert_eq!(value(&runtime, &server, &exists), "0", "it was kept before the decision");

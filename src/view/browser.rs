@@ -41,7 +41,7 @@ use super::{
     overview::Known,
     pages::{
         Pages, Reloads, activity_page, changes_page, health_page, load_page_again, manage_page,
-        overview_page, transfer_page,
+        overview_page, slow_queries_page, transfer_page,
     },
     palette::OpenPalette,
     settings::open_settings,
@@ -60,7 +60,7 @@ use crate::{
         details::{self, SystemObjects, TableSize},
     },
     guard::Place,
-    runtime, theme,
+    runtime, slow, theme,
     workbench::session::SavedTree,
 };
 
@@ -83,18 +83,20 @@ pub enum Tool {
     Health,
     Changes,
     Activity,
+    SlowQueries,
     Manage,
     Transfer,
 }
 
 impl Tool {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Overview,
         Self::Query,
         Self::Diagram,
         Self::Health,
         Self::Changes,
         Self::Activity,
+        Self::SlowQueries,
         Self::Manage,
         Self::Transfer,
     ];
@@ -107,6 +109,7 @@ impl Tool {
             Self::Health => "Health",
             Self::Changes => "Changes",
             Self::Activity => "Activity",
+            Self::SlowQueries => "Slow queries",
             Self::Manage => "Manage",
             Self::Transfer => "Import and backup",
         }
@@ -120,6 +123,7 @@ impl Tool {
             Self::Health => IconName::HeartPulse,
             Self::Changes => IconName::RotateCcwClock,
             Self::Activity => IconName::Activity,
+            Self::SlowQueries => IconName::Clock,
             Self::Manage => IconName::Settings2,
             Self::Transfer => IconName::ArrowLeftRight,
         }
@@ -128,7 +132,7 @@ impl Tool {
 
 pub struct Browser {
     login: Login,
-    /// Shared by all its databases, so unlocking one for changes unlocks them all.
+    /// Shared by all its databases.
     place: Place,
     switch: Entity<ConnectionSwitch>,
     databases: Vec<Database>,
@@ -865,6 +869,7 @@ impl Browser {
             connection_url::parse(&self.login.connection.url).map(|parsed| parsed.url.product.engine());
         let works = |tool: &Tool| match tool {
             Tool::Activity => engine.is_some_and(activity::is_available),
+            Tool::SlowQueries => engine.is_some_and(slow::is_available),
             Tool::Diagram => engine.is_some_and(|engine| engine.speaks_sql()),
             Tool::Manage => engine.is_some_and(can_manage),
             Tool::Transfer => engine.is_some_and(can_transfer),
@@ -901,6 +906,7 @@ impl Browser {
             }
             Tool::Health => workbench.open_tool(&database, health_page(&pages), window, cx),
             Tool::Activity => workbench.open_tool(&database, activity_page(&pages), window, cx),
+            Tool::SlowQueries => workbench.open_tool(&database, slow_queries_page(&pages), window, cx),
             Tool::Changes => {
                 workbench.open_tool(&database, changes_page(&pages), window, cx);
                 // A tab that was open already does not know what changed since.
@@ -1204,7 +1210,7 @@ impl Browser {
                         Tool::Query => item.action(Box::new(NewQuery)),
                         Tool::Diagram => item.action(Box::new(OpenDiagram)),
                         Tool::Health => item.action(Box::new(OpenHealth)),
-                        Tool::Changes | Tool::Manage | Tool::Transfer => {
+                        Tool::Changes | Tool::SlowQueries | Tool::Manage | Tool::Transfer => {
                             let browser = browser.clone();
                             item.on_click(move |_, window, cx| {
                                 _ = browser.update(cx, |browser, cx| browser.open_tool(tool, window, cx));

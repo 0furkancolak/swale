@@ -238,7 +238,7 @@ fn open_database<'a>(name: &str, awaited: &str, url: String, cx: &'a mut TestApp
     });
     let (url, credentials) = secrets::split_url(&url).unwrap();
     let connection =
-        Connection { environment: Some(Environment::Development), ..Connection::new("Test".into(), url) };
+        Connection { environment: Some(Environment::Staging), ..Connection::new("Test".into(), url) };
     secrets::save(&connection, &credentials).unwrap();
     store.save(&[connection]).unwrap();
     let window = cx.open_window(size(px(1200.), px(800.)), |window, cx| {
@@ -869,6 +869,66 @@ async fn hides_and_pins_columns(cx: &mut TestAppContext) {
     let row = "SELECT city || ' ' || note FROM people WHERE id = 1";
     let row: String = file.open().query_row(row, [], |row| row.get(0)).unwrap();
     assert_eq!(row, "Izmir changed");
+}
+
+#[gpui_kit::test]
+async fn writes_a_statement_for_all_rows_and_does_not_run_it(cx: &mut TestAppContext) {
+    let (file, url) = SqliteFile::create("all-rows", PEOPLE);
+    let mut screen = open_database("swale-all-rows", "people", url, cx);
+    for (label, start) in [
+        ("Change in all rows…", r#"UPDATE "main"."people""#),
+        ("Delete all rows…", r#"DELETE FROM "main"."people""#),
+    ] {
+        screen.open("people");
+        screen.wait_for("rows");
+        if label.starts_with("Change") {
+            screen.act(|window, cx| window.right_click(cell(0, 1), cx));
+            screen.pick("Show only rows with this value");
+            screen.wait_for("2 rows");
+        }
+        screen.act(|window, cx| window.right_click(("col-header", 1_usize), cx));
+        screen.pick(label);
+        screen.wait_for(start);
+        let text = screen.all_text();
+        let statement = &text[text.find(start).unwrap()..];
+        assert!(statement.contains("WHERE") && statement.contains("'Izmir'"), "{statement}");
+    }
+    let rows = "SELECT count(*) || group_concat(city) FROM people";
+    let rows: String = file.open().query_row(rows, [], |row| row.get(0)).unwrap();
+    assert_eq!(rows, "4Izmir,Rome,Izmir,Oslo");
+}
+
+#[gpui_kit::test]
+async fn one_review_is_enough_for_a_run_of_several_statements(cx: &mut TestAppContext) {
+    let (file, url) = SqliteFile::create("run-all", PEOPLE);
+    let mut screen = open_database("swale-run-all", "people", url, cx);
+    screen.open_query();
+    screen.input(
+        "select 1; delete from people where id = 1; select 2; update people set city = 'Bern' where id = 2; \
+         create table towns (name text); insert into towns values ('Bern')",
+    );
+    screen.press("secondary-shift-enter");
+    let cities = || -> String {
+        let cities = "SELECT count(*) || group_concat(city) FROM people";
+        file.open().query_row(cities, [], |row| row.get(0)).unwrap()
+    };
+    // Not all of them can be undone, so there is a warning first.
+    screen.wait_for("This cannot be undone");
+    screen.click("accept-loss");
+    screen.wait_for("Review what will be destroyed");
+    let shown = screen.all_text();
+    assert!(shown.contains("id = 1") && shown.contains("Bern") && shown.contains("towns"), "{shown}");
+    assert_eq!(cities(), "4Izmir,Rome,Izmir,Oslo");
+    screen.click("destroyed-name");
+    screen.input("Test");
+    screen.click("confirm-change");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let towns = || file.open().query_row("SELECT name FROM towns", [], |row| row.get::<_, String>(0));
+    while towns().is_err() {
+        assert!(!screen.has("confirm-change"), "it asked again");
+        assert!(Instant::now() < deadline, "the last statement did not run");
+    }
+    assert_eq!(cities(), "3Bern,Izmir,Oslo");
 }
 
 #[gpui_kit::test]

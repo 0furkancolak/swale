@@ -194,7 +194,7 @@ impl UsersView {
             rows: known.rights.rows.iter().filter(is_theirs).cloned().collect(),
             is_cut: known.rights.is_cut,
         };
-        replace_grid(&self.grid, Grid::of_result(shown), cx);
+        replace_grid(&self.grid, Grid::of_result(shown, cx), cx);
     }
 
     fn generate_password(&mut self, window: &mut Window, cx: &mut Context<Self>) {

@@ -38,7 +38,7 @@ const EXTRA_PROGRAM_FOLDERS: &str = "/opt/homebrew/bin:/usr/local/bin";
 static RUNNING: Mutex<Vec<Arc<Mutex<Child>>>> = Mutex::new(Vec::new());
 
 /// Two functions of the system's C library, too few for a dependency.
-mod libc {
+pub(crate) mod libc {
     use std::ffi::c_int;
 
     #[cfg(unix)]

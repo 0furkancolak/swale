@@ -7,7 +7,7 @@ use swale::{assets::SwaleAssets, connections::ConnectionStore, view::Workspace};
 fn main() -> anyhow::Result<()> {
     match std::env::args().nth(1).as_deref() {
         // An AI client started this and talks to it, so there is no window.
-        Some("mcp") => return swale::mcp::serve(),
+        Some("mcp") => return swale::mcp::serve(std::env::args().skip(2)),
         Some("--version") => {
             println!("swale {}", env!("CARGO_PKG_VERSION"));
             return Ok(());

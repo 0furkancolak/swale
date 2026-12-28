@@ -27,7 +27,7 @@ use crate::{
     db::Server,
     guard::{Approval, Author, Change, Place, Undo},
     mcp::{
-        proposals::{self, Proposal},
+        proposals::{self, Outcome, Proposal},
         settings::{Settings, setup_commands},
     },
     runtime, undo,
@@ -97,16 +97,21 @@ impl ClientsView {
     }
 
     fn drop_proposal(&mut self, proposal: &Proposal, cx: &mut Context<Self>) {
-        let removed = proposals::folder().and_then(|folder| proposals::remove(&folder, proposal));
+        let removed = proposals::folder().and_then(|folder| proposals::drop_it(&folder, proposal));
         self.error = removed.err().map(|error| format!("{error:#}"));
         self.read_proposals();
         cx.notify();
     }
 
+    /// For whoever shows it in another place.
+    pub fn take_error(&mut self) -> Option<String> {
+        self.error.take()
+    }
+
     // Running a proposal
 
     /// Opens the database, and then shows the change in the dialog that every change goes through.
-    fn review(&mut self, proposal: Proposal, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn review(&mut self, proposal: Proposal, window: &mut Window, cx: &mut Context<Self>) {
         let Some(connection) = self.connections.iter().find(|own| own.id == proposal.connection_id) else {
             return;
         };
@@ -141,11 +146,19 @@ impl ClientsView {
         cx: &mut Context<Self>,
     ) {
         // It goes before the change runs, so it can never run twice.
-        self.drop_proposal(&proposal, cx);
+        let removed = proposals::folder().and_then(|folder| proposals::remove(&folder, &proposal));
+        if let Err(error) = removed {
+            self.error = Some(format!("{error:#}"));
+            return cx.notify();
+        }
+        self.read_proposals();
         self.is_busy = true;
         let running = runtime::spawn(cx, async move { server.run_and_change(approval, MAX_ROWS).await });
         cx.spawn_in(window, async move |view, cx| {
             let ran = running.await;
+            let outcome = if ran.is_ok() { Outcome::Ran } else { Outcome::Failed };
+            // Only the client misses something without it.
+            _ = proposals::folder().and_then(|folder| proposals::note_outcome(&folder, &proposal, outcome));
             _ = view.update_in(cx, |view, window, cx| {
                 view.is_busy = false;
                 match ran {

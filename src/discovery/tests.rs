@@ -138,6 +138,23 @@ fn a_tunnel_is_never_taken_for_development() {
 }
 
 #[test]
+fn a_port_is_only_trusted_when_a_known_program_that_is_no_tunnel_listens() {
+    let ports =
+        [listener("postgres", 1, 5432), listener("ssh", 2, 5433), listener("OrbStack Helper", 3, 5434)];
+    assert!(programs::is_no_tunnel(&ports, 5432) && programs::is_no_tunnel(&ports, 5434));
+    assert!(!programs::is_no_tunnel(&ports, 5433) && !programs::is_no_tunnel(&ports, 5435));
+    // The tunnel may listen on one address and a server on the other.
+    let both = [listener("postgres", 1, 5432), listener("kubectl", 2, 5432)];
+    assert!(!programs::is_no_tunnel(&both, 5432));
+
+    let port = |url: &str| Connection::new("Shop".into(), url.into()).port_on_this_computer();
+    assert_eq!(port("postgres://me@localhost/shop"), Some(5432));
+    assert_eq!(port("mysql://me@127.0.0.1:3307/shop"), Some(3307));
+    assert_eq!(port("postgres://me@db.example/shop"), None);
+    assert_eq!(port("sqlite:///tmp/shop.db"), None);
+}
+
+#[test]
 fn a_saved_connection_counts_whatever_it_calls_this_mac() {
     let found = container("postgres:17", &published(5432, 5432)).unwrap();
     let saved = |url: &str| found.saved_in(&[Connection::new("Mine".into(), url.into())]).is_some();

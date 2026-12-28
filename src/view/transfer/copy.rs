@@ -137,7 +137,6 @@ impl CopyView {
             _ = view.update_in(cx, |view, window, cx| {
                 match prepared {
                     Ok((columns, target, database)) => {
-                        // Locked until the person unlocks it in the review, whatever the first connection is.
                         approval::opened(&target, Place::new(connection, database), cx);
                         view.show(source, columns, target, window, cx);
                     }

@@ -30,7 +30,7 @@ Next to the old state lies a fingerprint of the state that the change left behin
 
 ## Space and memory
 
-- At most 2 GB for everything (setting), and never so much that less than 10 GB stay free on the disk.
+- At most 2 GB for everything (setting), and never so much that less than 1 GB stays free on the disk.
 - Compressed, written and read in a stream: at most 16 MB of memory, however large the database is.
 - The size is estimated before the review opens, and counted while writing. When the limit is passed, the copy stops, nothing was deleted yet, and the change is asked again as one that cannot be kept.
 - Nothing is thrown out before its seven days to make room. The person is asked instead: remove older records, raise the limit, save a backup to a file of their choice, or go on without undo.
@@ -61,7 +61,7 @@ Undo compares each row or table with its fingerprint first, in the same transact
 - Undo never overwrites what someone else wrote. There is no "undo anyway".
 - Later changes count as dependent when they touch the same row, the same column definition, the same table when it was created, dropped or truncated, or a row that refers to it by a foreign key.
 - A deleted database comes back under its name. When the name is taken, it asks for another one and leaves the other database alone.
-- **An undo is a change like any other:** it shows its statements, needs the person's yes, an unlocked production connection, and leaves a record itself, so it can be undone too.
+- **An undo is a change like any other:** it shows its statements, needs the person's yes, and leaves a record itself, so it can be undone too.
 - The assistant and MCP clients can neither start an undo nor read a record.
 
 ## Records hold real data

@@ -159,7 +159,7 @@ impl HealthView {
             .ghost()
             .small()
             .icon(Icon::empty().path(ASK))
-            .tooltip("Ask Claude")
+            .tooltip("Ask AI")
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(AskAbout(question.clone()))));
         let fix = finding.fix.clone().map(|fix| {
             let copied = fix.clone();

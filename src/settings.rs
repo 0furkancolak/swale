@@ -45,6 +45,8 @@ pub struct Settings {
     /// Names and words while a query is typed.
     pub suggests: bool,
     pub wraps_lines: bool,
+    /// The list of query files beside a query.
+    pub shows_query_files: bool,
     /// In spaces.
     pub tab_width: usize,
     /// How much the records may take that undo changes.
@@ -70,6 +72,7 @@ impl Default for Settings {
             continues_last_session: true,
             suggests: true,
             wraps_lines: true,
+            shows_query_files: true,
             tab_width: 2,
             undo_gigabytes: 2,
         }

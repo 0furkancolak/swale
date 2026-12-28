@@ -128,7 +128,7 @@ impl KeyValue {
                 Content::Text { editor: editor_of(text, window, cx), is_cut }
             }
             Ok(KeyContent::Items(Items { page, total, next })) => {
-                replace_grid(&self.items, Grid::of_result(page), cx);
+                replace_grid(&self.items, Grid::of_result(page, cx), cx);
                 Content::Items { total, next, more: None, error: None }
             }
             Err(error) => Content::Failed(format!("{error:#}")),

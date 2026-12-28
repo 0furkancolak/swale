@@ -17,7 +17,7 @@ Two boxed buttons and a search field stacked on top of the tree, the same logo o
 
 1. **Window row**, 44 px: window buttons, on the right the button that hides the sidebar.
 2. **Connection**, 44 px: logo of the engine, name, below it the mark (Production in the danger colour, Staging in the number colour, Development, Practice). A click opens the other connections, "Add connection" and "Close". This is the only place with the logo.
-3. **Search and pages**, one 28 px row: the search field, which opens the quick search (⌘K), and beside it one button that opens a menu with the pages: Overview, New query, Diagram, Health, Activity, Changes (`docs/UNDO.md`), Administration, each with its key. Only pages that work with this engine and are built. The user asked for this: a list of pages above the tree was too much. When Health found something, the button carries a small dot in the number colour, and the menu shows the number. A page opens as a tab, so the open ones are seen there and not in the sidebar. The quick search lists the pages too.
+3. **Search and pages**, one 28 px row: the search field, which opens the quick search (⌘K), and beside it one button that opens a menu with the pages: Overview, New query, Diagram, Health, Activity, Slow queries, Changes (`docs/UNDO.md`), Administration, each with its key. Only pages that work with this engine and are built. The user asked for this: a list of pages above the tree was too much. When Health found something, the button carries a small dot in the number colour, and the menu shows the number. A page opens as a tab, so the open ones are seen there and not in the sidebar. The quick search lists the pages too.
 4. **Databases**, a quiet heading. On hover: create, load again.
 5. **Tree**, taking the rest and scrolling alone. A database has a cylinder, never the logo. Tables and views stand directly under their database, or under a schema when there is more than one with content. No folder "Tables". Functions, sequences and types are closed folders below, muted. A table opens to its columns, with types; keys have an icon.
 6. **Foot**, 40 px: state of the connection, and Settings.
@@ -40,7 +40,7 @@ Swale never asks for a click that has only one answer, and it goes on where the 
 - **A query that was not saved** comes back as well.
 - **What is gone** (a dropped table, a deleted connection) is left out silently, with no error on start.
 
-Coming back never changes data and never runs a query: a query returns as text, and its result after Run. A table loads its first page, as always. Production opens read-only, also when it was unlocked before. Only names, positions and query texts are written down, in the data folder that only this user can read; filters are written down too, values of rows are not (the encrypted records of `docs/UNDO.md` are the one exception). Unsaved edits are therefore lost when the app closes, so closing asks first. The settings have a switch "Continue where I left off", on by default.
+Coming back never changes data and never runs a query: a query returns as text, and its result after Run. A table loads its first page, as always. Only names, positions and query texts are written down, in the data folder that only this user can read; filters are written down too, values of rows are not (the encrypted records of `docs/UNDO.md` are the one exception). Unsaved edits are therefore lost when the app closes, so closing asks first. The settings have a switch "Continue where I left off", on by default.
 
 ## Overview
 
@@ -48,7 +48,13 @@ The first page of a connection, and what one sees with no tab open: name of the 
 
 ## Table
 
-One toolbar, not two: Data and Structure, the filter, the number of rows, load again, export, add a row. Where the table lies stands in the tooltip of its tab. A foreign key is in the link colour, and ⌘click opens the row it points to. Changed cells are tinted with the number colour. Unsaved changes show in a floating bar at the bottom with Discard and Save. Typing on a selected cell replaces its value. Save shows what will run in one dialog; what can be undone is short to read and has the button that saves as the main one.
+One toolbar, not two: Data and Structure, the filter, the number of rows, load again, export, add a row. Where the table lies stands in the tooltip of its tab. A foreign key is in the link colour, and ⌘click opens the row it points to. A column is as wide as its name and the values of the first page, with 9 px at each side, so that a number and the text beside it stay apart; its type shows only where that leaves room. Values that nobody reads, such as UUIDs and hashes, show four letters at each end until the button in the header widens the column. The user asked for all three. Changed cells are tinted with the number colour. Unsaved changes show in a floating bar at the bottom with Discard and Save. Typing on a selected cell replaces its value. Save shows what will run in one dialog; what can be undone is short to read and has the button that saves as the main one.
+
+## Query
+
+The editor with its answers below, and one panel on the right, never two. The panel is the list of query files, or the assistant while one is open: Claude, Codex or Cursor in a terminal, which edits the file of this query. Each keeps its own width, because a terminal needs more room than a list.
+
+What an assistant or another client asks for, to read rows or to run a change, stands in a strip at the bottom of the window. It is not a dialog, so that nothing is pressed by accident while typing.
 
 ## A view for each kind of database
 

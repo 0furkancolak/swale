@@ -30,6 +30,7 @@ use super::{
 use crate::{
     connections::Environment,
     db::Server,
+    discovery,
     guard::{Approval, Author, Change, Class, Place, Undo, login},
     runtime,
     undo::{Loss, Outlook},
@@ -38,7 +39,8 @@ use crate::{
 /// More than this is not drawn at once. The dialog says so.
 const SHOWN_CHARS: usize = 20_000;
 
-/// Proof that a person pressed the button of this dialog. Only this file can make one, so keep the field private.
+/// Proof that a person pressed the button of this dialog, or ran their query on a development database. Only this file
+/// can make one, so keep the field private.
 pub struct Confirmed(());
 
 /// Which connection each open server belongs to.
@@ -52,6 +54,15 @@ pub fn opened(server: &Arc<Server>, place: Place, cx: &mut App) {
     let places = &mut cx.default_global::<OpenPlaces>().0;
     places.retain(|(server, _)| server.strong_count() > 0);
     places.push((Arc::downgrade(server), place.clone()));
+    let local_port = place.connection.port_on_this_computer();
+    if let Some(port) = local_port.filter(|_| place.connection.environment == Some(Environment::Development))
+    {
+        let place = place.clone();
+        drop(runtime::spawn(cx, async move {
+            place.found_whether_it_runs_here(discovery::runs_here(port).await);
+            Ok(())
+        }));
+    }
     if place.is_protected() {
         let server = server.clone();
         // The badge shows it at its next tick.
@@ -68,6 +79,25 @@ pub fn place_of(server: &Arc<Server>, cx: &App) -> Option<Place> {
     let places = &cx.try_global::<OpenPlaces>()?.0;
     let own = places.iter().find(|(open, _)| std::ptr::eq(open.as_ptr(), Arc::as_ptr(server)));
     own.map(|(_, place)| place.clone())
+}
+
+/// For what the person just ran or saved, and so has before their eyes: on a development database it goes on at once.
+/// Everywhere else it is shown first.
+pub fn ask_unless_development(
+    change: Change,
+    server: &Arc<Server>,
+    window: &mut Window,
+    cx: &mut App,
+    on_approved: impl FnOnce(Approval, &mut Window, &mut App) + 'static,
+) {
+    let place = place_of(server, cx).filter(Place::is_development);
+    let Some(place) = place.filter(|_| !matches!(change.author, Author::Client(_))) else {
+        return ask(change, server, window, cx, on_approved);
+    };
+    match Approval::give(Confirmed(()), change, place, server.clone(), "") {
+        Ok(approval) => window.defer(cx, move |window, cx| on_approved(approval, window, cx)),
+        Err(error) => window.push_notification(Notification::error(format!("{error:#}")), cx),
+    }
 }
 
 /// Shows the change. `on_approved` runs only if the person confirms it, once.
@@ -246,11 +276,6 @@ fn describe_place(place: &Place) -> String {
     text
 }
 
-/// Shows what unlocking means. The connection can then be written to for a while, with a review each time.
-pub fn ask_to_unlock(place: Place, window: &mut Window, cx: &mut App) {
-    open_dialog(place, Wanted::Unlock, window, cx);
-}
-
 type OnApproved = Box<dyn FnOnce(Approval, &mut Window, &mut App)>;
 
 enum Wanted {
@@ -259,7 +284,6 @@ enum Wanted {
         server: Arc<Server>,
         on_approved: OnApproved,
     },
-    Unlock,
     /// It was confirmed, and the dialog is closing.
     Nothing,
 }
@@ -269,14 +293,12 @@ struct ApprovalForm {
     wanted: Wanted,
     class: Class,
     shown_text: SharedString,
-    /// The name of the connection, asked for while it is locked.
-    connection_name: Entity<InputState>,
-    /// What gets destroyed.
+    /// What gets destroyed, or the connection on which something foreign runs.
     destroyed_name: Entity<InputState>,
     cancel: FocusHandle,
     dialog: Option<DialogId>,
     error: Option<String>,
-    _typing: [Subscription; 2],
+    _typing: Subscription,
 }
 
 fn open_dialog(place: Place, wanted: Wanted, window: &mut Window, cx: &mut App) {
@@ -285,7 +307,7 @@ fn open_dialog(place: Place, wanted: Wanted, window: &mut Window, cx: &mut App) 
             "Review what will be destroyed"
         }
         Wanted::Change { .. } => "Review the change",
-        Wanted::Unlock | Wanted::Nothing => "Unlock writing",
+        Wanted::Nothing => "Review the change",
     };
     let form = cx.new(|cx| ApprovalForm::new(place, wanted, window, cx));
     let cancel = form.read(cx).cancel.clone();
@@ -309,19 +331,17 @@ impl ApprovalForm {
             Wanted::Change { change, server, .. } => {
                 (change.class(server.engine()), shown_text(&change.statements).into())
             }
-            Wanted::Unlock | Wanted::Nothing => (Class::Reads, SharedString::default()),
+            Wanted::Nothing => (Class::Reads, SharedString::default()),
         };
-        let connection_name = cx.new(|cx| InputState::new(window, cx));
         let destroyed_name = cx.new(|cx| InputState::new(window, cx));
         let redraw =
             |_: &mut Self, _: Entity<InputState>, _: &InputEvent, cx: &mut Context<Self>| cx.notify();
-        let typing = [cx.subscribe(&connection_name, redraw), cx.subscribe(&destroyed_name, redraw)];
+        let typing = cx.subscribe(&destroyed_name, redraw);
         Self {
             place,
             wanted,
             class,
             shown_text,
-            connection_name,
             destroyed_name,
             cancel: cx.focus_handle(),
             dialog: None,
@@ -339,20 +359,13 @@ impl ApprovalForm {
     }
 
     fn is_complete(&self, cx: &App) -> bool {
-        let is_unlocked = self.place.may_write()
-            || self.connection_name.read(cx).value().as_ref() == self.place.connection.name;
         let typed = self.destroyed_name.read(cx).value();
-        is_unlocked && self.name_to_type().is_none_or(|name| typed.as_ref() == name)
+        self.name_to_type().is_none_or(|name| typed.as_ref() == name)
     }
 
     fn confirm(&mut self, event: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         if is_enter(event) || !self.is_complete(cx) {
             return;
-        }
-        if !self.place.may_write()
-            && let Err(error) = self.place.unlock(Confirmed(()), &self.connection_name.read(cx).value())
-        {
-            return self.fail(error, cx);
         }
         if let Wanted::Change { change, server, on_approved } =
             std::mem::replace(&mut self.wanted, Wanted::Nothing)
@@ -376,11 +389,11 @@ impl ApprovalForm {
         close_dialog(self.dialog, window, cx);
     }
 
-    /// A change that adds or replaces data and needs one step, on a connection that is not locked.
+    /// A change that adds or replaces data and needs one step.
     fn is_light(&self) -> bool {
         let needs_one_step = matches!(&self.wanted, Wanted::Change { change, server, .. }
             if !change.needs_two_steps(server.engine(), &self.place));
-        needs_one_step && self.class == Class::Changes && self.place.may_write()
+        needs_one_step && self.class == Class::Changes && self.name_to_type().is_none()
     }
 
     fn describe_change(&self, change: &Change, cx: &App) -> Div {
@@ -420,7 +433,7 @@ impl ApprovalForm {
             .map(|more| format!("{} more statements follow the ones shown here.", more.statements));
         let author = match &change.author {
             Author::Person => None,
-            Author::Assistant => Some("Claude wrote this. Read it before you run it.".to_owned()),
+            Author::Assistant => Some("AI wrote this. Read it before you run it.".to_owned()),
             Author::Client(name) => {
                 Some(format!("Proposed by {}, over MCP. Read it before you run it.", visible(name)))
             }
@@ -470,27 +483,19 @@ impl ApprovalForm {
 
 impl Render for ApprovalForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let name = &self.place.connection.name;
         let typed_name = |id: &'static str, label: String, state: &Entity<InputState>| {
             let input = Input::new(state).id(id).aria_label(label.clone());
             v_flex().gap_1().child(div().text_sm().child(label)).child(input)
         };
-        let unlock = (!self.place.may_write()).then(|| {
-            let label = format!("Type {} to unlock writing for 15 minutes", visible(name));
-            typed_name("connection-name", label, &self.connection_name)
-        });
         let destroyed = self.name_to_type().map(|name| {
             typed_name("destroyed-name", format!("Type {} to confirm", visible(&name)), &self.destroyed_name)
         });
         let described = match &self.wanted {
             Wanted::Change { change, .. } => self.describe_change(change, cx),
-            Wanted::Unlock | Wanted::Nothing => div().text_sm().child(
-                "Every change is still shown before it runs. Closing the window locks the connection again.",
-            ),
+            Wanted::Nothing => div(),
         };
-        let confirm_label = match (&self.wanted, self.class) {
-            (Wanted::Unlock | Wanted::Nothing, _) => "Unlock",
-            (_, Class::Destroys) => "Destroy",
+        let confirm_label = match self.class {
+            Class::Destroys => "Destroy",
             _ => "Run change",
         };
         let confirm = Button::new("confirm-change")
@@ -512,7 +517,6 @@ impl Render for ApprovalForm {
             .gap_4()
             .child(div().font_medium().child(describe_place(&self.place)))
             .child(described)
-            .children(unlock)
             .children(destroyed)
             .children(self.error.clone().map(|error| error_text("approval-error", error, cx)))
             .child(h_flex().gap_2().justify_end().child(confirm).child(cancel))
@@ -549,65 +553,61 @@ pub fn visible(text: &str) -> String {
     shown
 }
 
-/// Shows in the title bar what kind of connection is open, and how long writing stays unlocked. A click locks or
-/// unlocks it.
+/// What the mark of a connection means for the person.
+pub fn how_changes_run(environment: Option<Environment>) -> &'static str {
+    match environment {
+        Some(Environment::Development) => "Queries run at once, also ones that change data.",
+        Some(Environment::Staging) => "Every change is shown before it runs.",
+        Some(Environment::Production) => {
+            "You see every change before it runs. AI needs your yes for each step."
+        }
+        None => "Treated as production until you choose.",
+    }
+}
+
+/// Shows in the title bar what kind of connection is open.
 pub struct EnvironmentBadge {
     place: Place,
-    _ticking: Task<()>,
+    /// Whether the login can write is known a moment after the connection.
+    _looking: Task<()>,
 }
 
 impl EnvironmentBadge {
     pub fn new(place: Place, cx: &mut Context<Self>) -> Self {
-        let ticking = cx.spawn(async move |badge, cx| {
+        let looking = cx.spawn(async move |badge, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
-                let ticked = badge.update(cx, |badge: &mut Self, cx| {
-                    if badge.place.is_protected() {
+                let is_known = badge.update(cx, |badge: &mut Self, cx| {
+                    let is_known = !badge.place.is_protected() || badge.place.login_can_write();
+                    if is_known {
                         cx.notify();
                     }
+                    is_known
                 });
-                if ticked.is_err() {
+                if is_known.unwrap_or(true) {
                     return;
                 }
             }
         });
-        Self { place, _ticking: ticking }
+        Self { place, _looking: looking }
     }
 }
 
 impl Render for EnvironmentBadge {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let label = self.place.connection.environment_label();
-        let left = self.place.unlocked_for();
-        let state = match left {
-            Some(left) => format!("{label}, writing for {}:{:02}", left.as_secs() / 60, left.as_secs() % 60),
-            None if self.place.is_protected() && self.place.login_can_write() => {
-                format!("{label}, read only in Swale")
-            }
-            None if self.place.is_protected() => format!("{label}, read only"),
-            None => label.to_owned(),
-        };
         let is_production = self.place.connection.environment == Some(Environment::Production);
-        let place = self.place.clone();
-        let button = Button::new("environment").ghost().xsmall().child(
-            div()
-                .when(is_production || left.is_some(), |this| this.text_color(cx.theme().danger))
-                .when(!is_production && left.is_none(), |this| this.text_color(cx.theme().muted_foreground))
-                .child(state),
-        );
-        match (self.place.is_protected(), left) {
-            (false, _) => button,
-            (true, Some(_)) => button.tooltip("Lock it now").on_click(cx.listener(|badge, _, _, cx| {
-                badge.place.lock();
-                cx.notify();
-            })),
-            (true, None) => button
-                .tooltip(if self.place.login_can_write() {
-                    "This login can change data. One that can only read is safer. Click to unlock writing for 15 minutes"
-                } else {
-                    "Unlock writing for 15 minutes"
-                })
-                .on_click(move |_, window, cx| ask_to_unlock(place.clone(), window, cx)),
+        let color = if is_production { cx.theme().danger } else { cx.theme().muted_foreground };
+        let label = div().text_color(color).child(self.place.connection.environment_label());
+        let button = Button::new("environment").ghost().xsmall().child(label);
+        if self.place.is_protected() && self.place.login_can_write() {
+            button.tooltip("This login can change data. One that can only read is safer.")
+        } else if self.place.connection.environment == Some(Environment::Development)
+            && !self.place.is_development()
+        {
+            button
+                .tooltip("This may be a tunnel to another computer, so every change is shown before it runs.")
+        } else {
+            button.tooltip(how_changes_run(self.place.connection.environment))
         }
     }
 }

@@ -61,7 +61,7 @@ impl SimilarPoints {
                     _ = view.update(cx, |view: &mut Self, cx| {
                         view.state = match similar {
                             Ok(similar) => {
-                                replace_grid(&view.found, Grid::of_result(similar), cx);
+                                replace_grid(&view.found, Grid::of_result(similar, cx), cx);
                                 State::Found
                             }
                             Err(error) => State::Failed(format!("{error:#}")),

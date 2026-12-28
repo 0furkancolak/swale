@@ -167,6 +167,15 @@ impl Connection {
         }
     }
 
+    /// The port on this computer that this goes to. A tunnel that someone opened by hand may listen there. None for a
+    /// file, and when Swale opens the tunnel itself.
+    pub fn port_on_this_computer(&self) -> Option<u16> {
+        let url = connection_url::parse(&self.url)?.url;
+        let is_here = self.ssh_server.is_empty() && is_on_this_computer(&self.url);
+        let port = url.port.unwrap_or(url.product.default_port());
+        (is_here && !url.product.engine().is_file()).then_some(port)
+    }
+
     /// The same saved connection with new details. What was allowed for the old server is not allowed for another.
     pub fn with_details(&self, name: String, url: String, ssh_server: String) -> Self {
         let is_same_server = server_of(&self.url) == server_of(&url) && self.ssh_server == ssh_server;
@@ -227,6 +236,12 @@ impl Connection {
         ensure!(!url.product.engine().is_file(), "A file has no other databases");
         url.database = database.to_owned();
         url.to_url()
+    }
+
+    /// Whether AI needs an answer of the person for each reading of rows, and the name of the connection for a change. A connection that nobody
+    /// marked yet counts as production.
+    pub fn is_protected(&self) -> bool {
+        !matches!(self.environment, Some(Environment::Staging | Environment::Development))
     }
 
     /// Such as "Production", or "Not marked".

@@ -29,6 +29,7 @@ use super::{
     palette::{Choice, OpenPalette, open_palette},
     parts::{message, retry_button},
     practice::{self as practice_dialogs, Answer, Created},
+    requests::Requests,
     sidebar::relation_icon,
     table_view::TableView,
     workbench::{Keeper, Recalled, Workbench, listen_to_tab_keys, tab_row},
@@ -102,6 +103,8 @@ pub struct Workspace {
     _page_events: Subscription,
     /// Its part about what runs on this Mac, while it is on screen.
     local_databases: Option<Subscription>,
+    /// What Claude and other clients want from the person.
+    requests: Entity<Requests>,
     /// To a local database that was chosen in the quick search.
     logging_in: Task<()>,
 }
@@ -170,6 +173,8 @@ impl Workspace {
         let page = cx.new(|cx| ConnectionsPage::new(listed, window, cx));
         let page_events = cx.subscribe_in(&page, window, Self::on_page_event);
         let keeper = cx.new(|cx| Keeper::new(store.folder(), cx));
+        let (own, folder) = (cx.weak_entity(), store.folder());
+        let requests = cx.new(|cx| Requests::new(own, folder, cx));
         let mut workspace = Self {
             store,
             connections,
@@ -179,6 +184,7 @@ impl Workspace {
             page,
             _page_events: page_events,
             local_databases: None,
+            requests,
             logging_in: Task::ready(()),
         };
         workspace.open_last(window, cx);
@@ -840,6 +846,7 @@ impl Render for Workspace {
             .bg(theme.background)
             .text_color(theme.foreground)
             .child(div().flex_1().min_h_0().child(self.render_screen(window, cx)))
+            .child(self.requests.clone())
     }
 }
 

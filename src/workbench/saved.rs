@@ -51,6 +51,31 @@ impl SavedQueries {
         files::write(&self.file_of(name)?, text)
     }
 
+    /// Fails when there is one with the new name.
+    pub fn rename(&self, from: &str, to: &str) -> Result<()> {
+        let (old, new) = (self.file_of(from)?, self.file_of(to)?);
+        // On a Mac `Sales` and `sales` are the same file, and may still be renamed.
+        if from.to_lowercase() != to.to_lowercase() && new.exists() {
+            bail!("There is already a query with this name");
+        }
+        files::rename(&old, &new)
+    }
+
+    /// The name itself, or with the first number that is free.
+    pub fn free_name(&self, name: &str) -> Result<String> {
+        let mut free = name.to_owned();
+        let mut number = 2;
+        while self.exists(&free)? {
+            free = format!("{name} {number}");
+            number += 1;
+        }
+        Ok(free)
+    }
+
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
     pub fn delete(&self, name: &str) -> Result<()> {
         files::remove(&self.file_of(name)?)
     }
@@ -116,6 +141,13 @@ mod tests {
         for bad_name in ["", "a//b", "../x", "/etc/x", ".x", "a/b/c/d/e"] {
             assert!(saved.save(bad_name, "").is_err(), "{bad_name}");
         }
+        assert_eq!(saved.free_name("new").unwrap(), "new");
+        assert_eq!(saved.free_name("all").unwrap(), "all 2");
+        assert!(saved.rename("all", "Reports/Monthly sales v1.2").is_err());
+        assert!(saved.rename("all", "../all").is_err());
+        saved.rename("all", "Old/All").unwrap();
+        assert_eq!(saved.read("Old/All").unwrap(), "select 3");
+        saved.rename("Old/All", "all").unwrap();
         saved.delete("all").unwrap();
         assert!(!saved.exists("all").unwrap());
         fs::remove_dir_all(data_folder).unwrap();

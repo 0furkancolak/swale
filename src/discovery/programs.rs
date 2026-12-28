@@ -159,6 +159,12 @@ fn begins_with(program: &str, names: &[&str]) -> bool {
     names.iter().any(|name| program.starts_with(name))
 }
 
+/// Whether a database on this port is surely not somewhere else. No when nobody is known to listen there.
+pub fn is_no_tunnel(listeners: &[Listener], port: u16) -> bool {
+    let mut on_port = listeners.iter().filter(|listener| listener.port == port).peekable();
+    on_port.peek().is_some() && on_port.all(|listener| !begins_with(&listener.program, &TUNNELS))
+}
+
 #[cfg(target_os = "macos")]
 fn passes_on(program: &str) -> bool {
     begins_with(program, &TUNNELS) || begins_with(program, &CONTAINER_ENGINES)

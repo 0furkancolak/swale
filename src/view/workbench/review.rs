@@ -1,18 +1,27 @@
 //! From a statement that may change data to the dialog in which the person decides.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
-use gpui_kit::*;
+use gpui_kit::{
+    component::{WindowExt as _, notification::Notification},
+    *,
+};
 
 use super::super::approval;
 use crate::{
     db::{Engine, Server, script},
-    guard::{self, Approval, Author, Change, Undo},
-    runtime, undo,
+    guard::{self, Approval, Approvals, Author, Change, Undo},
+    runtime,
+    undo::{self, Loss, Outlook},
 };
 
 /// Counting the rows for the review is not worth waiting longer.
 const COUNTING_TIMEOUT: Duration = Duration::from_secs(5);
+/// After this long, the rest of several statements counts as one that cannot be undone.
+const LOOKING_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Opens the review. `on_approved` runs only if the person confirms it. Dropping the task before the dialog is
 /// there leaves it out.
@@ -25,7 +34,9 @@ pub fn review(
     on_approved: impl FnOnce(Approval, &mut Window, &mut App) + 'static,
 ) -> Task<()> {
     let engine = server.engine();
-    let count = guard::count_statement(engine, &statement);
+    // The number is for the review, which a development database does without.
+    let is_shown = !approval::place_of(&server, cx).is_some_and(|place| place.is_development());
+    let count = is_shown.then(|| guard::count_statement(engine, &statement)).flatten();
     let rows = runtime::spawn(cx, {
         let server = server.clone();
         async move {
@@ -53,8 +64,84 @@ pub fn review(
                 outlook,
                 more: None,
             };
-            approval::ask(change, &server, window, cx, on_approved);
+            approval::ask_unless_development(change, &server, window, cx, on_approved);
         });
+    })
+}
+
+/// One review for all of them. They run one after the other, and nothing is counted, because the first ones change what
+/// the later ones hit.
+pub fn review_all(
+    statements: Vec<String>,
+    author: Author,
+    server: Arc<Server>,
+    window: &mut Window,
+    cx: &mut App,
+    on_approved: impl FnOnce(Approvals, &mut Window, &mut App) + 'static,
+) -> Task<()> {
+    let looked = runtime::spawn(cx, {
+        let (server, statements) = (server.clone(), statements.clone());
+        async move {
+            let began = Instant::now();
+            let mut outlooks = Vec::new();
+            for statement in &statements {
+                outlooks.push(match began.elapsed() < LOOKING_TIMEOUT {
+                    true => server.outlook_of_statement(statement).await,
+                    false => Outlook::lost("There was no time to look at every statement."),
+                });
+            }
+            Ok(outlooks)
+        }
+    });
+    window.spawn(cx, async move |cx| {
+        let Ok(outlooks) = looked.await else { return };
+        let change = |statements, outlook| Change {
+            statements,
+            rows: None,
+            table: None,
+            undo: Undo::Stays,
+            author: author.clone(),
+            outlook,
+            more: None,
+        };
+        let whole = change(statements.clone(), outlook_of_all(&outlooks));
+        let each = statements.into_iter().zip(outlooks);
+        let each: Vec<Change> = each.map(|(statement, outlook)| change(vec![statement], outlook)).collect();
+        _ = cx.update(|window, cx| {
+            approval::ask(whole, &server, window, cx, move |approval, window, cx| {
+                match Approvals::split(approval, each) {
+                    Ok(approvals) => on_approved(approvals, window, cx),
+                    Err(error) => {
+                        window.push_notification(Notification::error(format!("{error:#}")), cx);
+                    }
+                }
+            });
+        });
+    })
+}
+
+/// Undoable only when every one is.
+fn outlook_of_all(outlooks: &[Outlook]) -> Outlook {
+    let (mut notes, mut losses): (Vec<String>, Vec<&Loss>) = Default::default();
+    for outlook in outlooks {
+        match outlook {
+            Outlook::CanBeUndone { notes: more, .. } => notes.extend_from_slice(more),
+            Outlook::CannotBeUndone(loss) => losses.push(loss),
+        }
+    }
+    let Some(first) = losses.first() else {
+        notes.dedup();
+        return Outlook::kept(notes);
+    };
+    Outlook::CannotBeUndone(Loss {
+        reason: format!(
+            "{} of these {} statements cannot be undone. {}",
+            losses.len(),
+            outlooks.len(),
+            first.reason
+        ),
+        lost: losses.iter().flat_map(|loss| loss.lost.clone()).collect(),
+        needs_room: losses.iter().any(|loss| loss.needs_room),
     })
 }
 

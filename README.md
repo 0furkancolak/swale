@@ -22,7 +22,7 @@ English | [Türkçe](README.tr.md) | [Deutsch](README.de.md)
 
 You work with more than one kind of database, each with its own tool, and one of the open windows is production. A forgotten `WHERE` is enough to lose data.
 
-Nafru Swale opens PostgreSQL as well as Redis in one window. Every change waits for a review that shows the statement and the number of rows. A connection marked as production, or not marked at all, opens read-only. Many changes can be undone for seven days, and when one cannot, the review says so before it runs. It is written in Rust with [GPUI](https://gpui.rs).
+Nafru Swale opens PostgreSQL as well as Redis in one window. On a development database, queries run at once. Everywhere else a change waits for a review that shows the statement and the number of rows, and a connection that nobody marked counts as production. Many changes can be undone for seven days, and when one cannot, the review says so before it runs. It is written in Rust with [GPUI](https://gpui.rs).
 
 ## Features
 
@@ -34,7 +34,7 @@ Nafru Swale opens PostgreSQL as well as Redis in one window. Every change waits 
 - **Diagrams.** Tables and their relations, designs in DBML, and the steps that bring a design into a database.
 - **A view for each kind.** A tree of keys for Redis, documents for MongoDB and Qdrant.
 - **SSH tunnels.** Through the `ssh` of your computer, so `~/.ssh/config`, the agent and ProxyCommand keep working.
-- **Claude as an assistant, if you like.** With your own API key it writes, explains or fixes a query. It never sees rows, and nothing it writes runs by itself. A local MCP server can offer the structure to other clients and is off by default.
+- **Claude, Codex or Cursor as an assistant, if you like.** Ask opens the program you already use beside the query, with your plan, and it writes into the query file. Without one, a Claude API key does. It asks you before it reads rows of a production database, and nothing it writes runs by itself. A local MCP server can offer the structure to other clients and is off by default.
 
 Passwords stay in the system keychain and are never written to a readable file. [docs/SAFETY.md](docs/SAFETY.md) has all the rules, and what Nafru Swale cannot protect against.
 
@@ -95,7 +95,7 @@ cargo run --release
 ## Quick start
 
 1. Open "Add connection". Databases that run on your computer, in containers too, are listed there. A click logs in, and opens the form when a password is missing.
-2. Mark the connection as Development, Staging or Production. Without a mark it is treated as production and opens read-only. Typing its name unlocks writing for 15 minutes.
+2. Mark the connection as Development, Staging or Production. Without a mark it is treated as production. You see every change before it runs, and on production AI needs your yes for each step.
 3. Choose a table in the tree, and type into a cell to change it. Nothing is written yet.
 4. Save to open the review. It shows the statement and the rows it hits, and only you can confirm it.
 5. The page Changes lists what ran and takes it back where that is possible.
@@ -105,7 +105,7 @@ cargo run --release
 | `⌘K` | Quick search for tables, connections and pages |
 | `⌘⇧N` | New connection |
 | `⌘T` | New query |
-| `⌘Enter` | Runs the statement or selection. One that changes data opens the review first |
+| `⌘Enter` | Runs the statement or selection. One that changes data opens the review first, except on a development database |
 | `⌘F` | Filters the rows of a table |
 | `⌘S` | Opens the review of your changes in a table |
 | `F1` | Lists all keys |

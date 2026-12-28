@@ -81,7 +81,7 @@ async fn a_session_ends_only_after_the_review(cx: &mut TestAppContext) {
         swale::theme::init(cx);
         swale::view::init(cx);
         let connection = Connection {
-            environment: Some(Environment::Development),
+            environment: Some(Environment::Staging),
             ..Connection::new("Shop".into(), String::new())
         };
         approval::opened(&server, Place::new(connection, "postgres".into()), cx);

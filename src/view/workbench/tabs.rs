@@ -63,7 +63,7 @@ impl Workbench {
             .small()
             .icon(Icon::empty().path(ASK))
             .label("Ask")
-            .tooltip_with_action("Ask Claude", &AskAssistant, None)
+            .tooltip_with_action("Ask AI", &AskAssistant, None)
             .on_click(cx.listener(|workbench, _, window, cx| workbench.focus_assistant(window, cx)));
         h_flex().size_full().min_w_0().gap_0p5().child(list).child(new_query).child(div().flex_1()).child(ask)
     }
@@ -119,6 +119,11 @@ impl Workbench {
                 workbench.move_tab(dragged.index, index, cx);
             }))
             .on_click(cx.listener(move |workbench, _, window, cx| workbench.show(index, window, cx)))
+            .on_aux_click(cx.listener(move |workbench, event: &ClickEvent, window, cx| {
+                if can_close && event.is_middle_click() {
+                    workbench.close(index, window, cx);
+                }
+            }))
             .child(Icon::new(icon).small())
             // The tab sets the height of a line to that of the letters, which cuts off the "y".
             .child(div().min_w_0().line_height(relative(1.4)).truncate().child(title))

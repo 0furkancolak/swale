@@ -669,10 +669,11 @@ fn only_a_small_edit_of_a_person_in_the_grid_takes_one_step() {
         let connection = Connection { environment, ..Connection::new("Test".into(), String::new()) };
         super::Place::new(connection, "shop".into())
     };
-    let development = place(Some(Environment::Development));
-    let needs_two = |change: super::Change| change.needs_two_steps(Postgres, &development);
+    let staging = place(Some(Environment::Staging));
+    let needs_two = |change: super::Change| change.needs_two_steps(Postgres, &staging);
     const UPDATE: &str = r#"UPDATE "items" SET "name" = 'a' WHERE "id" = '1'"#;
     const DELETE: &str = r#"DELETE FROM "items" WHERE "id" = '1'"#;
+    const CREATE: &str = "CREATE TABLE a (id int)";
 
     assert!(!needs_two(edit(UPDATE, Some(1), Some("items"), Author::Person)));
     assert!(!needs_two(edit(UPDATE, Some(100), Some("items"), Author::Person)));
@@ -683,6 +684,21 @@ fn only_a_small_edit_of_a_person_in_the_grid_takes_one_step() {
     assert!(needs_two(edit(UPDATE, Some(1), Some("items"), Author::Client("x".into()))), "from a client");
     assert!(needs_two(edit(DELETE, Some(1), Some("items"), Author::Person)), "deletes");
 
+    // A development database asks nobody twice and for no name.
+    let development = place(Some(Environment::Development));
+    let from_client = edit("DROP TABLE items", None, None, Author::Client("x".into()));
+    assert!(!from_client.needs_two_steps(Postgres, &development));
+    assert!(from_client.name_to_type(Postgres, &development).is_none());
+
+    // On production what Claude or a client wrote always needs the name of the connection, also when it only adds.
+    let production = place(Some(Environment::Production));
+    for author in [Author::Assistant, Author::Client("x".into())] {
+        assert_eq!(
+            edit(CREATE, None, None, author).name_to_type(Postgres, &production).as_deref(),
+            Some("Test")
+        );
+    }
+
     let small = edit(UPDATE, Some(1), Some("items"), Author::Person);
     assert!(small.needs_two_steps(Postgres, &place(Some(Environment::Production))));
     assert!(small.needs_two_steps(Postgres, &place(None)), "nobody marked it");
@@ -691,10 +707,9 @@ fn only_a_small_edit_of_a_person_in_the_grid_takes_one_step() {
     assert!(!needs_two(without_transaction(1)), "one statement cannot stop halfway");
     assert!(needs_two(without_transaction(2)));
 
-    const CREATE: &str = "CREATE TABLE a (id int)";
     let typed = |statement| edit(statement, None, None, Author::Person);
     assert!(!needs_two(typed(CREATE)), "a new table loses nothing");
-    assert!(typed(CREATE).name_to_type(Postgres, &development).is_none());
+    assert!(typed(CREATE).name_to_type(Postgres, &staging).is_none());
     assert!(!needs_two(typed("CREATE TABLE a (id int); CREATE INDEX b ON a (id)")));
     assert!(needs_two(typed("CREATE TABLE a (id int); UPDATE b SET c = 1 WHERE id = 1")));
     assert!(needs_two(typed("CREATE TABLE a (id int); DROP TABLE b")));

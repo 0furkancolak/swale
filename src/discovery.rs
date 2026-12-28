@@ -83,6 +83,12 @@ pub fn environment_behind_tunnel(name: &str, url: &str) -> Option<Environment> {
     Environment::suggest(name, url).filter(|environment| *environment == Environment::Production)
 }
 
+/// Whether the database behind this port of this Mac surely runs here. Must run inside a tokio runtime.
+pub async fn runs_here(port: u16) -> bool {
+    let ports = tokio::task::spawn_blocking(programs::listening).await;
+    ports.is_ok_and(|ports| programs::is_no_tunnel(&ports, port))
+}
+
 /// Those of one Compose project stand together. Must run inside a tokio runtime.
 pub async fn find() -> Vec<Found> {
     #[cfg(any(test, all(feature = "driver", debug_assertions)))]

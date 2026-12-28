@@ -38,7 +38,7 @@ async fn a_proposal_waits_for_the_review(cx: &mut TestAppContext) {
     let file = folder.join("shop.db");
     rusqlite::Connection::open(&file).unwrap().execute_batch("create table orders (id integer)").unwrap();
     let connection = Connection {
-        environment: Some(Environment::Development),
+        environment: Some(Environment::Staging),
         ..Connection::new(
             "Shop".into(),
             swale::connection_url::ConnectionUrl::of_file(&file).unwrap().to_url().unwrap(),
