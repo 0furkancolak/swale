@@ -8733,6 +8733,7 @@ dependencies = [
  "sha1 0.11.0",
  "sha2 0.11.3",
  "sqlformat",
+ "tempfile",
  "tiberius",
  "tokio",
  "tokio-native-tls",

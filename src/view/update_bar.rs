@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use gpui_kit::{prelude::FluentBuilder as _, *};
+use gpui_kit::*;
 
 use crate::update::choice::{self, Checks};
 use crate::update::{self, Version, Way};
@@ -242,7 +242,7 @@ impl UpdateBar {
             .child(label)
             .on_click(cx.listener(move |bar, _, window, cx| {
                 // The buttons go away, and the keys of the window work without a focus.
-                window.blur();
+                window.blur(cx);
                 on_click(bar, cx);
             }))
     }
