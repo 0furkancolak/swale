@@ -186,8 +186,10 @@ mod tests {
             if path.ends_with("language.rs") {
                 continue;
             }
+            // Git on Windows ends lines with \r\n, which the compiler reads as \n.
+            let code = fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
             // It ends like `tr!` and names a file.
-            let code = fs::read_to_string(&path).unwrap().replace("include_str!(", "");
+            let code = code.replace("include_str!(", "");
             for name in ["tr!(", "said!(", "phrase!("] {
                 let calls = code.split(name).skip(1);
                 found.extend(calls.filter_map(read_literal).map(|(text, _)| text));
