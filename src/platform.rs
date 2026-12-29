@@ -12,14 +12,15 @@ use std::{
 };
 
 pub const THIS_COMPUTER: &str = if cfg!(windows) {
-    "this PC"
+    phrase!("this PC")
 } else if cfg!(target_os = "macos") {
-    "this Mac"
+    phrase!("this Mac")
 } else {
-    "this computer"
+    phrase!("this computer")
 };
-pub const SECRET_STORE: &str = if cfg!(windows) { "Windows Credential Manager" } else { "system keychain" };
-pub const TRASH: &str = if cfg!(windows) { "Recycle Bin" } else { "Trash" };
+pub const SECRET_STORE: &str =
+    if cfg!(windows) { phrase!("Windows Credential Manager") } else { phrase!("system keychain") };
+pub const TRASH: &str = if cfg!(windows) { phrase!("Recycle Bin") } else { phrase!("Trash") };
 
 /// Where Swale keeps its files.
 pub fn data_folder(home: &Path) -> PathBuf {
@@ -123,9 +124,13 @@ pub fn move_to_trash(files: &[PathBuf]) -> anyhow::Result<()> {
         &mut context,
         trash::macos::DeleteMethod::NsFileManager,
     );
-    context
-        .delete_all(files)
-        .map_err(|error| anyhow::anyhow!("The file could not be moved to the {TRASH}: {error}"))
+    context.delete_all(files).map_err(|error| {
+        anyhow::anyhow!(said!(
+            "The file could not be moved to the %{trash}: %{error}",
+            trash = tr!(TRASH),
+            error
+        ))
+    })
 }
 
 /// How many bytes this user can still write to the disk of the folder.

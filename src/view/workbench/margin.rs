@@ -59,8 +59,8 @@ impl RunMargin {
             .ghost()
             .xsmall()
             .icon(IconName::Play)
-            .accessibility_label(format!("Run the statement on line {}", line + 1))
-            .tooltip("Run this statement")
+            .accessibility_label(tr!("Run the statement on line %{line}", line = line + 1))
+            .tooltip(tr!("Run this statement"))
             .disabled(self.is_running)
             .on_click(move |_, window, cx| on_run(line, window, cx));
         h_flex().w(WIDTH).h(line_height).justify_center().child(button)

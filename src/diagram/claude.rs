@@ -10,7 +10,10 @@ use super::{
     dbml::{self, Problem},
     model::Design,
 };
-use crate::assistant::{AskError, Claude, Model, ask_as_json};
+use crate::{
+    assistant::{AskError, Claude, Model, ask_as_json},
+    language::in_english,
+};
 
 /// shortcut: Claude writes the whole design again each time, let it send only changed tables when designs of
 /// more than about 100 tables hit the limit of an answer.
@@ -47,15 +50,17 @@ pub async fn propose(
         }
     };
     // Once more with the reason. After that the person hears about it.
+    let problem = in_english(|| problem.to_string());
     let again = format!("That is not valid DBML. {problem}. Answer again with the whole design.");
     messages.push(BetaMessageParam::user(again));
-    read(send(claude, model, engine, messages).await?)
-        .map_err(|(_, problem)| AskError::Failed(anyhow!("Claude's design cannot be read. {problem}")))
+    read(send(claude, model, engine, messages).await?).map_err(|(_, problem)| {
+        AskError::Failed(anyhow!(said!("Claude's design cannot be read. %{problem}", problem)))
+    })
 }
 
-/// The text that could not be read, and why.
+/// The text that could not be read, and why, in English for Claude.
 fn read(answer: Answer) -> Result<Proposal, (String, Problem)> {
-    match dbml::read(&answer.dbml) {
+    match in_english(|| dbml::read(&answer.dbml)) {
         Ok(reading) => {
             Ok(Proposal { text: answer.dbml, design: reading.design, explanation: answer.explanation })
         }

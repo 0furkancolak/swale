@@ -66,10 +66,10 @@ impl Script {
     pub fn read(path: &Path, engine: Engine, progress: &Progress) -> Result<Self> {
         ensure!(
             matches!(engine, Engine::Postgres | Engine::MySql),
-            "Swale cannot run files on {} yet",
-            engine.label()
+            said!("Swale cannot run files on %{engine} yet", engine = engine.label())
         );
-        let file = File::open(path).with_context(|| format!("Could not open {}", path.display()))?;
+        let file =
+            File::open(path).with_context(|| said!("Could not open %{path}", path = path.display()))?;
         let size = file.metadata()?.len();
         let mut hashing = Hashing { input: file.try_clone()?, hash: Sha256::new() };
         let mut reader = ScriptReader::new(BufReader::with_capacity(BATCH_BYTES, &mut hashing), engine);
@@ -79,12 +79,12 @@ impl Script {
         let mut shown = Vec::new();
         while let Some(statement) = reader.next_statement()? {
             if progress.is_stopped() {
-                bail!("Stopped");
+                bail!(said!("Stopped"));
             }
             statements += 1;
             let kind = kind_of(&statement.text);
             if runs_in_pieces.is_none() && ends_transaction(engine, &kind, &statement.text) {
-                runs_in_pieces = Some(format!("{kind} at line {}", statement.line));
+                runs_in_pieces = Some(tr!("%{kind} at line %{line}", kind, line = statement.line));
             }
             *kinds.entry(kind).or_insert(0) += 1;
             if is_copy_from_stdin(engine, &statement.text) {
@@ -95,7 +95,7 @@ impl Script {
             }
             progress.bytes_read.store(reader.bytes_read, Ordering::Relaxed);
         }
-        ensure!(statements > 0, "There is no statement in this file");
+        ensure!(statements > 0, said!("There is no statement in this file"));
         drop(reader);
         let digest = hex(hashing.hash);
         let has_rows = kinds.contains_key("COPY");
@@ -143,7 +143,7 @@ impl Script {
     }
 
     async fn run_approved(&mut self, server: &Server, progress: &ScriptProgress) -> Result<u64> {
-        ensure!(server.engine() == self.engine, "The file was read for another engine");
+        ensure!(server.engine() == self.engine, said!("The file was read for another engine"));
         self.check_content()?;
         let is_one_transaction = self.is_one_transaction();
         let mut session = Session::open(server).await?;
@@ -161,9 +161,9 @@ impl Script {
             }
             Err(error) if is_one_transaction => {
                 _ = session.rollback().await;
-                Err(error.context("Nothing was changed"))
+                Err(error.context(said!("Nothing was changed")))
             }
-            Err(error) => Err(error.context(format!("The {count} statements before it stay"))),
+            Err(error) => Err(error.context(said!("The %{count} statements before it stay", count))),
         }
     }
 
@@ -174,7 +174,7 @@ impl Script {
     /// The file may have been saved again since it was approved.
     fn check_content(&mut self) -> Result<()> {
         let digest = digest_of(&mut self.file)?;
-        ensure!(digest == self.digest, "The file changed since it was approved, so nothing ran");
+        ensure!(digest == self.digest, said!("The file changed since it was approved, so nothing ran"));
         self.file.rewind()?;
         Ok(())
     }
@@ -183,12 +183,12 @@ impl Script {
         let mut reader = ScriptReader::new(BufReader::with_capacity(BATCH_BYTES, &self.file), self.engine);
         while let Some(statement) = reader.next_statement()? {
             if progress.file.is_stopped() {
-                bail!("Stopped");
+                bail!(said!("Stopped"));
             }
             let line = statement.line;
             run_one(session, &mut reader, self.engine, statement)
                 .await
-                .with_context(|| format!("The statement at line {line} failed"))?;
+                .with_context(|| said!("The statement at line %{line} failed", line))?;
             progress.statements_run.fetch_add(1, Ordering::Relaxed);
             progress.file.bytes_read.store(reader.bytes_read, Ordering::Relaxed);
         }

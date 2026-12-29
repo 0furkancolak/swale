@@ -23,6 +23,7 @@ use super::{
 use crate::{
     assets::ASK,
     db::Server,
+    language::in_english,
     runtime,
     slow::{self, SlowQuery},
 };
@@ -73,20 +74,21 @@ impl SlowQueries {
         let question = format!(
             "This query costs the server a lot of time ({}). Why is it slow, and how can it be made faster? Say \
              which index or rewrite would help, and propose it as a change if it needs one.\n\n{}",
-            query.detail, query.text
+            in_english(|| query.detail()),
+            query.text
         );
         let text = query.text.clone();
         let open = Button::new(("open-slow-query", index))
             .ghost()
             .small()
-            .label("Open")
-            .tooltip("Open it as a query, for its plan or an edit")
+            .label(tr!("Open"))
+            .tooltip(tr!("Open it as a query, for its plan or an edit"))
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(OpenSlowQuery(text.clone()))));
         let ask = Button::new(("ask-about-query", index))
             .ghost()
             .small()
             .icon(Icon::empty().path(ASK))
-            .tooltip("Ask AI how to make it faster")
+            .tooltip(tr!("Ask AI how to make it faster"))
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(AskAbout(question.clone()))));
         let shown = div()
             .id(("slow-query", index))
@@ -103,7 +105,7 @@ impl SlowQueries {
             .child(
                 h_flex()
                     .gap_1()
-                    .child(div().flex_1().text_sm().text_color(muted).child(query.detail.clone()))
+                    .child(div().flex_1().text_sm().text_color(muted).child(query.detail()))
                     .child(open)
                     .child(ask),
             )
@@ -117,22 +119,23 @@ impl Render for SlowQueries {
             .ghost()
             .small()
             .icon(IconName::RefreshCw)
-            .tooltip("Read again")
+            .tooltip(tr!("Read again"))
             .loading(matches!(self.state, State::Reading { .. }))
             .on_click(cx.listener(|view, _, _, cx| {
                 view.state = Self::read(&view.server, cx);
                 cx.notify();
             }));
         let content = match &self.state {
-            State::Reading { .. } => {
-                message("Reading the list of the server", "", cx).child(Spinner::new()).into_any_element()
-            }
+            State::Reading { .. } => message(tr!("Reading the list of the server"), "", cx)
+                .child(Spinner::new())
+                .into_any_element(),
             State::Failed(error) => {
                 let detail = format!("{}\n\n{error}", slow::how_to_turn_on(self.server.engine()));
-                message("The server does not show its queries", detail, cx).into_any_element()
+                message(tr!("The server does not show its queries"), detail, cx).into_any_element()
             }
             State::Read(queries) if queries.is_empty() => {
-                message("No queries yet", "The server has not written any down.", cx).into_any_element()
+                message(tr!("No queries yet"), tr!("The server has not written any down."), cx)
+                    .into_any_element()
             }
             State::Read(queries) => {
                 let rows: Vec<Div> = queries
@@ -143,7 +146,8 @@ impl Render for SlowQueries {
                 div().size_full().overflow_y_scrollbar().children(rows).into_any_element()
             }
         };
-        let header = bar(cx).justify_between().child(div().font_medium().child("Slow queries")).child(again);
+        let header =
+            bar(cx).justify_between().child(div().font_medium().child(tr!("Slow queries"))).child(again);
         v_flex().size_full().child(header).child(div().flex_1().min_h_0().child(content))
     }
 }

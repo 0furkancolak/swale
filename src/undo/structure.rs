@@ -82,13 +82,13 @@ impl Plan {
         let engine = session.dialect().engine();
         if engine == Engine::MySql {
             // It would commit in the middle of coming back, so a failure could leave half of it.
-            bail!(CannotBeKept::because("Swale cannot bring back a column in MySQL yet."));
+            bail!(CannotBeKept::because(tr!("Swale cannot bring back a column in MySQL yet.")));
         }
         let (schema, name) = find_table(session, &dropped.written_table).await?;
         let table = facts::read(session, &schema, &name).await?;
         let TableFacts { kept, has_triggers, .. } = table;
         if has_triggers {
-            let reason = format!("{name} has triggers, which would run while the values come back.");
+            let reason = tr!("%{name} has triggers, which would run while the values come back.", name);
             bail!(CannotBeKept::because(reason));
         }
         let is_dropped = |column: &KeptColumn| match engine {
@@ -97,10 +97,11 @@ impl Plan {
             _ => column.name.eq_ignore_ascii_case(&dropped.column),
         };
         let place = kept.columns.iter().position(is_dropped);
-        let place = place.with_context(|| CannotBeKept::because(format!("{name} has no such column.")))?;
+        let place = place.with_context(|| CannotBeKept::because(tr!("%{name} has no such column.", name)))?;
         let column = kept.columns[place].clone();
         if kept.key.contains(&place) || column.is_generated {
-            let reason = format!("{} is part of the key or calculated by the server.", column.name);
+            let reason =
+                tr!("%{column} is part of the key or calculated by the server.", column = column.name);
             bail!(CannotBeKept::because(reason));
         }
         let (add, complete) = match engine {
@@ -132,12 +133,21 @@ pub async fn outlook(
     let amount = amount(session, &plan.values, "1 = 1").await?;
     let room = store.room()?;
     if amount.bytes / 4 > room {
-        let reason = format!("The column is {}, and there is room for {}.", size(amount.bytes), size(room));
+        let reason = tr!(
+            "The column is %{bytes}, and there is room for %{room}.",
+            bytes = size(amount.bytes),
+            room = size(room)
+        );
         let column = &plan.definition.column.name;
-        let lost = vec![format!("{} values in {}.{column}", amount.rows, plan.after.name)];
+        let lost = vec![tr!(
+            "%{rows} values in %{after}.%{column}",
+            rows = amount.rows,
+            after = plan.after.name,
+            column
+        )];
         return Ok(Outlook::CannotBeUndone(Loss { reason, lost, needs_room: true }));
     }
-    Ok(Outlook::kept(vec!["The column comes back behind the others.".to_owned()]))
+    Ok(Outlook::kept(vec![tr!("The column comes back behind the others.")]))
 }
 
 /// Keeps the column and drops it. The caller has begun the transaction and ends it.
@@ -159,7 +169,7 @@ pub(super) async fn drop_column<'a>(
     let mut pages = Pages::start(session, &plan.values, "1 = 1").await?;
     while let Some(rows) = pages.next(session).await? {
         for mut cells in rows {
-            let key = plan.values.key_of(&cells).context("A key without a value")?;
+            let key = plan.values.key_of(&cells).context(said!("A key without a value"))?;
             let value = cells.pop().flatten();
             if let Some(record) = &mut record {
                 record.line(&OldValue { key, value })?;
@@ -169,7 +179,7 @@ pub(super) async fn drop_column<'a>(
     set_exact(session, false).await?;
     session.execute(statement).await?;
     let now = facts::read(session, &plan.after.schema, &plan.after.name).await?;
-    ensure!(now.kept == plan.after, CannotBeKept::because("The server changed more than this column."));
+    ensure!(now.kept == plan.after, CannotBeKept::because(tr!("The server changed more than this column.")));
     keeping.finish_record(record, undoes)
 }
 
@@ -182,7 +192,7 @@ pub(super) async fn is_as_left(session: &mut impl SqlSession, header: &Header) -
         Some(Structure::FileTableAdded(Object::Table { name, .. })) => {
             match file_table::exists(session, name).await? {
                 true => Ok(()),
-                false => Err(OtherShape(format!("{name} is gone.")).into()),
+                false => Err(OtherShape(tr!("%{name} is gone.", name)).into()),
             }
         }
         _ => super::back::same_tables(session, &header.tables).await.map(drop),
@@ -207,7 +217,7 @@ struct Return<'a> {
 impl<'a> Return<'a> {
     fn of(store: &Store, id: &str, table: &'a KeptTable, definition: &'a ColumnDefinition) -> Result<Self> {
         let mut reader = store.read(id)?;
-        reader.line::<Header>()?.context("The record of this change is empty")?;
+        reader.line::<Header>()?.context(said!("The record of this change is empty"))?;
         let key_columns = table.key.iter().map(|index| table.columns[*index].clone());
         let values = KeptTable {
             columns: key_columns.chain([definition.column.clone()]).collect(),
@@ -268,7 +278,7 @@ pub(super) fn preview(
         preview.add(object.drop_statement(dialect));
         return Ok(preview.finish());
     }
-    let table = tables.first().context("The record of this change names no table")?;
+    let table = tables.first().context(said!("The record of this change names no table"))?;
     if let Structure::FileTableDropped(file_table) = structure {
         return file_table::preview(dialect, store, id, table, file_table);
     }
@@ -291,7 +301,7 @@ pub(super) fn preview(
                 preview.add(statement.clone());
             }
         }
-        _ => bail!("This change is not about a column"),
+        _ => bail!(said!("This change is not about a column")),
     }
     Ok(preview.finish())
 }
@@ -313,11 +323,11 @@ pub(super) async fn go<'a>(
     let undoes = [id.to_owned()];
     if let Structure::FileTableAdded(object) = structure {
         let statement = object.drop_statement(session.dialect());
-        ensure!(approved.shown == [statement.clone()], CHANGED_MEANWHILE);
+        ensure!(approved.shown == [statement.clone()], said!(CHANGED_MEANWHILE));
         let written = object.quoted(session.dialect());
         return file_table::drop_table(session, &statement, &written, keeping, &undoes).await;
     }
-    let table = tables.first().context("The record of this change names no table")?;
+    let table = tables.first().context(said!("The record of this change names no table"))?;
     let definition = match structure {
         Structure::FileTableDropped(file_table) => {
             return file_table::go(session, store, id, table, file_table, approved, keeping).await;
@@ -325,12 +335,12 @@ pub(super) async fn go<'a>(
         Structure::ColumnDropped(definition) => definition,
         Structure::ColumnAdded(column) => {
             let statement = drop_statement(session.dialect(), table, column);
-            ensure!(approved.shown == [statement.clone()], CHANGED_MEANWHILE);
+            ensure!(approved.shown == [statement.clone()], said!(CHANGED_MEANWHILE));
             let written_table = effects::table_name(session.dialect(), table);
             let dropped = DroppedColumn { written_table, column: column.clone() };
             return drop_column(session, &statement, &dropped, keeping, &undoes).await;
         }
-        _ => bail!("This change is not about a column"),
+        _ => bail!(said!("This change is not about a column")),
     };
     if session.dialect().engine() == Engine::Postgres {
         let name = effects::table_name(session.dialect(), table);
@@ -355,16 +365,19 @@ pub(super) async fn go<'a>(
         let now = rows_by_key(session, &back.values, &keys, Lock::No).await?;
         let is_back =
             |old: &OldValue| now.get(&old.key).is_none_or(|cells: &Row| cells.last() == Some(&old.value));
-        ensure!(batch.iter().all(is_back), "A value did not come back as it was, so nothing was undone");
+        ensure!(
+            batch.iter().all(is_back),
+            said!("A value did not come back as it was, so nothing was undone")
+        );
     }
     set_exact(session, false).await?;
     for statement in &definition.complete {
         session.execute(statement).await.context(
-            "The column cannot get its rules back, perhaps because of rows that are new since. Nothing was undone",
+            said!("The column cannot get its rules back, perhaps because of rows that are new since. Nothing was undone"),
         )?;
         sent.add(statement.clone());
     }
-    ensure!(sent.finish().digest == approved.digest, CHANGED_MEANWHILE);
+    ensure!(sent.finish().digest == approved.digest, said!(CHANGED_MEANWHILE));
     let now = facts::read(session, &table.schema, &table.name).await?.kept;
     let added = Structure::ColumnAdded(definition.column.name.clone());
     let record = keeping.structure_record(now, added)?;
@@ -401,14 +414,15 @@ async fn postgres_definition(
              LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum WHERE {place}"
         ))
         .await?;
-    let about = about.first().context("The server does not describe this column")?;
+    let about = about.first().context(said!("The server does not describe this column"))?;
     let cell = |index: usize| about.get(index).and_then(Option::as_deref);
     let is_true = |index: usize| cell(index) == Some("t");
     if is_true(5) {
-        let reason = format!("{} has its own rights or storage settings, or numbers itself.", column.name);
+        let reason =
+            tr!("%{column} has its own rights or storage settings, or numbers itself.", column = column.name);
         bail!(CannotBeKept::because(reason));
     }
-    let data_type = cell(0).context("The server does not name the type of this column")?;
+    let data_type = cell(0).context(said!("The server does not name the type of this column"))?;
     let collation = cell(1).map(|collation| format!(" COLLATE {collation}")).unwrap_or_default();
     let add = format!("ALTER TABLE {name} ADD COLUMN {own_name} {data_type}{collation}");
 
@@ -454,8 +468,10 @@ async fn postgres_definition(
             Some("") => {}
             Some(statement) => complete.push(statement.to_owned()),
             None => {
-                let reason =
-                    format!("Something else in the database depends on {}, or belongs to it.", column.name);
+                let reason = tr!(
+                    "Something else in the database depends on %{column}, or belongs to it.",
+                    column = column.name
+                );
                 bail!(CannotBeKept::because(reason));
             }
         }
@@ -479,17 +495,17 @@ async fn sqlite_definition(
             quote(&column.name)
         ))
         .await?;
-    let about = about.first().context("The file does not describe this column")?;
+    let about = about.first().context(said!("The file does not describe this column"))?;
     let cell = |index: usize| about.get(index).and_then(Option::as_deref);
     let refuse = |reason: &str| -> anyhow::Error { CannotBeKept::because(reason).into() };
-    let source = cell(2).context("The file does not say how the table was made")?;
+    let source = cell(2).context(said!("The file does not say how the table was made"))?;
     let tokens = read_tokens(Engine::Sqlite, source)
-        .ok_or_else(|| refuse("Swale cannot read how this table was made."))?;
+        .ok_or_else(|| refuse(&tr!("Swale cannot read how this table was made.")))?;
     // Whose they are would need the whole grammar.
     if tokens.iter().any(|(token, _)| token.is_word("CHECK") || token.is_word("COLLATE")) {
-        return Err(refuse(
-            "The table has checks or a sort order of its own, which might belong to this column.",
-        ));
+        return Err(refuse(&tr!(
+            "The table has checks or a sort order of its own, which might belong to this column."
+        )));
     }
     let default = cell(1);
     let is_literal = |text: &str| {
@@ -501,11 +517,13 @@ async fn sqlite_definition(
         })
     };
     if default.is_some_and(|text| !is_literal(text)) {
-        return Err(refuse("SQLite cannot add a column again whose default is calculated."));
+        return Err(refuse(&tr!("SQLite cannot add a column again whose default is calculated.")));
     }
     let must_have_value = cell(0) == Some("1");
     if must_have_value && default.is_none_or(|text| text.eq_ignore_ascii_case("null")) {
-        return Err(refuse("SQLite cannot add a column again that has to have a value but no default."));
+        return Err(refuse(&tr!(
+            "SQLite cannot add a column again that has to have a value but no default."
+        )));
     }
     if default.is_some() && !must_have_value {
         // The default would take the place of every NULL.
@@ -515,7 +533,9 @@ async fn sqlite_definition(
             session.dialect().identifier(&column.name)
         );
         if !session.rows(&empty).await?.is_empty() {
-            return Err(refuse("SQLite would write the default into the rows that have no value here."));
+            return Err(refuse(&tr!(
+                "SQLite would write the default into the rows that have no value here."
+            )));
         }
     }
     let mut add = format!(

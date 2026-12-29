@@ -35,7 +35,7 @@ impl Tools {
 
     fn search(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Entity<InputState> {
         let make = || {
-            let search = cx.new(|cx| InputState::new(window, cx).placeholder("Find a table or column"));
+            let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Find a table or column")));
             let typed = cx.subscribe(&search, |tools: &mut Self, search, event, cx| match event {
                 InputEvent::Change => {
                     let text = search.read(cx).value();
@@ -58,13 +58,14 @@ impl Render for Tools {
         let muted = cx.theme().muted_foreground;
         let search = Input::new(&search)
             .id("find-in-diagram")
-            .aria_label("Find a table or column")
+            .aria_label(tr!("Find a table or column"))
             .small()
             .cleanable(true)
             .prefix(Icon::new(IconName::Search).small().text_color(muted));
-        let found = self.found.map(|count| div().text_xs().text_color(muted).child(format!("{count} found")));
-        let button = |id: &'static str, icon: IconName, name: &'static str| {
-            Button::new(id).ghost().small().icon(icon).tooltip(name).accessibility_label(name)
+        let found =
+            self.found.map(|count| div().text_xs().text_color(muted).child(tr!("%{count} found", count)));
+        let button = |id: &'static str, icon: IconName, name: String| {
+            Button::new(id).ghost().small().icon(icon).tooltip(name.clone()).accessibility_label(name)
         };
         let zoom = format!("{:.0}%", self.canvas.read(cx).zoom() * 100.);
         h_flex()
@@ -72,19 +73,21 @@ impl Render for Tools {
             .child(div().w(px(220.)).child(search))
             .children(found)
             .child(div().flex_1())
-            .child(button("arrange", IconName::LayoutGrid, "Arrange all tables anew").on_click(
+            .child(button("arrange", IconName::LayoutGrid, tr!("Arrange all tables anew")).on_click(
                 cx.listener(|tools, _, _, cx| tools.canvas.update(cx, |canvas, cx| canvas.arrange(cx))),
             ))
-            .child(button("zoom-out", IconName::Minus, "Zoom out").on_click(cx.listener(
+            .child(button("zoom-out", IconName::Minus, tr!("Zoom out")).on_click(cx.listener(
                 |tools, _, _, cx| {
                     tools.canvas.update(cx, |canvas, cx| canvas.zoom_by(0.8, cx));
                 },
             )))
             .child(div().w(px(36.)).text_xs().text_center().text_color(muted).child(zoom))
-            .child(button("zoom-in", IconName::Plus, "Zoom in").on_click(cx.listener(|tools, _, _, cx| {
-                tools.canvas.update(cx, |canvas, cx| canvas.zoom_by(1.25, cx));
-            })))
-            .child(button("fit", IconName::Maximize, "Show all").on_click(
+            .child(button("zoom-in", IconName::Plus, tr!("Zoom in")).on_click(cx.listener(
+                |tools, _, _, cx| {
+                    tools.canvas.update(cx, |canvas, cx| canvas.zoom_by(1.25, cx));
+                },
+            )))
+            .child(button("fit", IconName::Maximize, tr!("Show all")).on_click(
                 cx.listener(|tools, _, _, cx| tools.canvas.update(cx, |canvas, cx| canvas.fit(cx))),
             ))
     }
@@ -96,7 +99,7 @@ pub fn render_notices(notices: &[String], cx: &App) -> Option<impl IntoElement +
         return None;
     }
     let count = notices.len();
-    let label = if count == 1 { "1 not shown".to_owned() } else { format!("{count} not shown") };
+    let label = if count == 1 { tr!("1 not shown") } else { tr!("%{count} not shown", count) };
     let trigger = Button::new("notices").ghost().small().label(label).text_color(cx.theme().muted_foreground);
     // More than this is no list that anybody reads.
     let lines: Vec<_> = notices.iter().take(200).cloned().map(|notice| div().child(notice)).collect();

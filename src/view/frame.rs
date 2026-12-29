@@ -112,6 +112,6 @@ pub fn toggle() -> Button {
         .ghost()
         .small()
         .icon(IconName::PanelLeft)
-        .tooltip_with_action("Show or hide the sidebar", &ToggleTree, None)
+        .tooltip_with_action(tr!("Show or hide the sidebar"), &ToggleTree, None)
         .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleTree), cx))
 }

@@ -127,12 +127,15 @@ impl ExportButton {
     fn finish(&mut self, outcome: anyhow::Result<Outcome>, is_partial: bool, cx: &mut Context<Self>) {
         self.state = match outcome {
             Ok(Outcome::Finished { rows }) => {
-                let first = if is_partial { "the first " } else { "" };
                 let rows = format_row_count(rows as usize, false, None);
-                State::Finished(format!("Exported {first}{rows}").into())
+                let status = match is_partial {
+                    true => tr!("Exported the first %{rows}", rows),
+                    false => tr!("Exported %{rows}", rows),
+                };
+                State::Finished(status.into())
             }
-            Ok(Outcome::Stopped) => State::Finished("Export stopped".into()),
-            Err(error) => State::Failed(format!("Export failed: {error:#}").into()),
+            Ok(Outcome::Stopped) => State::Finished(tr!("Export stopped").into()),
+            Err(error) => State::Failed(tr!("Export failed: %{error}", error = format!("{error:#}")).into()),
         };
         cx.notify();
     }
@@ -165,7 +168,7 @@ impl Render for ExportButton {
             State::Idle => (None, cx.theme().muted_foreground),
             State::Running { progress, .. } => {
                 let rows = format_row_count(progress.rows() as usize, false, None);
-                (Some(format!("Exported {rows} so far").into()), cx.theme().muted_foreground)
+                (Some(tr!("Exported %{rows} so far", rows).into()), cx.theme().muted_foreground)
             }
             State::Finished(status) => (Some(status.clone()), cx.theme().muted_foreground),
             State::Failed(error) => (Some(error.clone()), cx.theme().danger),
@@ -182,7 +185,7 @@ impl Render for ExportButton {
                 .ghost()
                 .small()
                 .icon(IconName::Square)
-                .tooltip("Stop the export")
+                .tooltip(tr!("Stop the export"))
                 .on_click(cx.listener(|button, _, _, cx| button.stop(cx)))
                 .into_any_element()
         } else {
@@ -194,20 +197,20 @@ impl Render for ExportButton {
                 .small()
                 .icon(IconName::Download)
                 .map(|this| match is_table {
-                    true => this.tooltip_with_action("Export", &ExportRows, None),
-                    false => this.tooltip("Export"),
+                    true => this.tooltip_with_action(tr!("Export"), &ExportRows, None),
+                    false => this.tooltip(tr!("Export")),
                 })
                 .dropdown_menu(move |menu, _, _| {
-                    let item = |label: &'static str, format: Format| {
+                    let item = |label: String, format: Format| {
                         let view = view.clone();
                         PopupMenuItem::new(label).on_click(move |_, _, cx| {
                             view.update(cx, |button, cx| button.choose_file(format, cx));
                         })
                     };
-                    menu.item(item("Export as CSV", Format::Csv))
-                        .item(item("Export as JSON", Format::JsonArray))
-                        .item(item("Export as Excel", Format::Excel))
-                        .item(item("Export as Markdown", Format::Markdown))
+                    menu.item(item(tr!("Export as CSV"), Format::Csv))
+                        .item(item(tr!("Export as JSON"), Format::JsonArray))
+                        .item(item(tr!("Export as Excel"), Format::Excel))
+                        .item(item(tr!("Export as Markdown"), Format::Markdown))
                 })
                 .into_any_element()
         };

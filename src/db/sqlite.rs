@@ -48,7 +48,8 @@ pub struct Sqlite {
 
 impl Sqlite {
     pub async fn connect(url: &str, _password: Option<&str>) -> Result<Self> {
-        let path = connection_url::parse(url).context("This is not a valid connection URL")?.url.database;
+        let path =
+            connection_url::parse(url).context(said!("This is not a valid connection URL"))?.url.database;
         let path = PathBuf::from(path);
         let opened = path.clone();
         let connection =
@@ -122,7 +123,11 @@ impl Sqlite {
             ))
             .await?;
         if rows.is_empty() {
-            bail!("{}.{} no longer exists or has no columns", relation.schema, relation.name);
+            bail!(said!(
+                "%{schema}.%{relation} no longer exists or has no columns",
+                schema = relation.schema,
+                relation = relation.name
+            ));
         }
         let columns = rows.iter().map(read_column).collect::<Result<_>>()?;
         let mut key = Vec::new();
@@ -202,7 +207,7 @@ impl Sqlite {
                 return Ok(Changed { result, affected_rows: Some(hit) });
             }
             if !connection.is_autocommit() {
-                bail!("Nothing was saved, because the text starts a transaction and does not end it");
+                bail!(said!("Nothing was saved, because the text starts a transaction and does not end it"));
             }
             let has_rows = !result.columns.is_empty();
             let statements = script::statements(&text, Engine::Sqlite);
@@ -230,7 +235,9 @@ impl Sqlite {
                 quote_literal(&table.relation.name)
             ))
             .await?;
-        let row = rows.first().with_context(|| format!("{} no longer exists", table.relation.name))?;
+        let row = rows
+            .first()
+            .with_context(|| said!("%{relation} no longer exists", relation = table.relation.name))?;
         let (kind, is_stored_by_key) = (text(row, 0)?, text(row, 1)? == "1");
         if kind != "table" {
             return Ok(Vec::new());
@@ -253,7 +260,7 @@ impl Sqlite {
 fn open(path: &Path, access: OpenFlags) -> Result<Connection> {
     // SQLite says the same for a missing file and for one it may not read.
     if !path.exists() {
-        bail!("{} does not exist", path.display());
+        bail!(said!("%{path} does not exist", path = path.display()));
     }
     let connection =
         Connection::open_with_flags(path, access | OpenFlags::SQLITE_OPEN_NO_MUTEX).map_err(describe)?;
@@ -292,7 +299,7 @@ fn run_in_time(connection: &mut Connection, text: &str, max_rows: usize) -> Resu
 }
 
 fn took_too_long() -> anyhow::Error {
-    anyhow!("The statement took longer than {} seconds", time_limit().as_secs())
+    anyhow!(said!("The statement took longer than %{seconds} seconds", seconds = time_limit().as_secs()))
 }
 
 fn read_statements(connection: &Connection, text: &str, max_rows: usize) -> rusqlite::Result<QueryResult> {
@@ -442,5 +449,5 @@ fn read_column(row: &Row) -> Result<Column> {
 }
 
 fn text(row: &Row, index: usize) -> Result<String> {
-    row.get(index).cloned().flatten().context("SQLite left out a value it always gives")
+    row.get(index).cloned().flatten().context(said!("SQLite left out a value it always gives"))
 }

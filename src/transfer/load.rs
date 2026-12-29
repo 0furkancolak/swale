@@ -49,8 +49,8 @@ pub struct Refused {
 impl Target {
     /// What a person approves, and what `Load::begin` checks.
     pub fn statements(&self, engine: Engine) -> Result<Vec<String>> {
-        ensure!(!self.table.trim().is_empty(), "Give the table a name");
-        ensure!(!self.columns.is_empty(), "Choose at least one column");
+        ensure!(!self.table.trim().is_empty(), said!("Give the table a name"));
+        ensure!(!self.columns.is_empty(), said!("Choose at least one column"));
         let mut statements = Vec::new();
         if self.is_new {
             let columns: Vec<String> = self
@@ -65,7 +65,7 @@ impl Target {
                 format!("COPY {} ({}) FROM STDIN", self.name(engine), self.column_names(engine))
             }
             Engine::MySql => self.insert(),
-            other => bail!("Swale cannot import into {} yet", other.label()),
+            other => bail!(said!("Swale cannot import into %{other} yet", other = other.label())),
         });
         Ok(statements)
     }
@@ -156,7 +156,11 @@ impl Load {
             if record.values.len() == expected {
                 fitting.push(record);
             } else {
-                let reason = format!("It has {} values instead of {expected}", record.values.len());
+                let reason = tr!(
+                    "It has %{count} values instead of %{expected}",
+                    count = record.values.len(),
+                    expected
+                );
                 self.refuse(record.line, reason)?;
             }
         }
@@ -191,12 +195,20 @@ impl Load {
     pub fn refuse(&mut self, line: u64, reason: String) -> Result<()> {
         self.refused.push(Refused { line, reason });
         let first = &self.refused[0];
-        let example = format!("Line {}: {}", first.line, first.reason);
+        let example = tr!("Line %{line}: %{reason}", line = first.line, reason = first.reason);
         if self.accepted == 0 && self.refused.len() >= REFUSED_FROM_THE_START {
-            bail!("The first {REFUSED_FROM_THE_START} rows were all refused, so nothing was kept. {example}");
+            bail!(said!(
+                "The first %{first} rows were all refused, so nothing was kept. %{example}",
+                first = REFUSED_FROM_THE_START,
+                example
+            ));
         }
         if self.refused.len() > MAX_REFUSED {
-            bail!("More than {MAX_REFUSED} rows were refused, so nothing was kept. {example}");
+            bail!(said!(
+                "More than %{most} rows were refused, so nothing was kept. %{example}",
+                most = MAX_REFUSED,
+                example
+            ));
         }
         Ok(())
     }
@@ -287,7 +299,9 @@ impl Load {
             // Made by `begin` a moment ago, with a statement that fails when the table exists.
             let name = self.target.name(self.engine);
             let dropped = self.session.execute(&format!("DROP TABLE {name}")).await;
-            dropped.with_context(|| format!("The rows are gone, but the new table {name} is still there"))?;
+            dropped.with_context(|| {
+                said!("The rows are gone, but the new table %{name} is still there", name)
+            })?;
         }
         Ok(())
     }
@@ -305,10 +319,16 @@ async fn refuse_without_transactions(session: &mut Session, target: &Target) -> 
             literal(&target.table)
         ))
         .await?;
-    let row = rows.first().ok_or_else(|| anyhow!("{} is not a table that takes rows", target.table))?;
+    let row = rows
+        .first()
+        .ok_or_else(|| anyhow!(said!("%{table} is not a table that takes rows", table = target.table)))?;
     if row.first().cloned().flatten().as_deref() != Some("YES") {
         let engine = row.get(1).cloned().flatten().unwrap_or_default();
-        bail!("{} is a {engine} table, which cannot take an import back. Nothing was changed", target.table);
+        bail!(said!(
+            "%{table} is a %{engine} table, which cannot take an import back. Nothing was changed",
+            table = target.table,
+            engine
+        ));
     }
     Ok(())
 }

@@ -8,16 +8,22 @@ const MAX_FOUND: usize = 50;
 /// Best first, as positions in `names`: the exact name, then names that start with the text, then names with a
 /// word that does, then names that contain it, then names that have its letters in this order.
 pub fn find<'a>(names: impl Iterator<Item = &'a str>, text: &str) -> Vec<usize> {
-    let text = text.trim().to_lowercase();
+    let text = folded(text.trim());
     let mut found: Vec<(Match, usize, usize)> = names
         .enumerate()
-        .filter_map(|(position, name)| Some((match_name(&name.to_lowercase(), &text)?, name.len(), position)))
+        .filter_map(|(position, name)| Some((match_name(&folded(name), &text)?, name.len(), position)))
         .collect();
     if !text.is_empty() {
         // Of two equal matches the shorter name is closer to what was typed.
         found.sort_unstable();
     }
     found.into_iter().map(|(_, _, position)| position).take(MAX_FOUND).collect()
+}
+
+/// Without upper case. Turkish has an i with and one without a dot, and both are found by either.
+fn folded(text: &str) -> String {
+    let dotted = |letter| if matches!(letter, 'İ' | 'ı') { 'i' } else { letter };
+    text.chars().map(dotted).collect::<String>().to_lowercase()
 }
 
 /// From the best to the weakest.
@@ -103,6 +109,8 @@ mod tests {
         assert_eq!(found("ordar"), ["orders_archive"]);
         assert_eq!(found(""), names);
         assert!(found("nothing").is_empty());
+        assert_eq!(find(["Bağlantıları İçe aktar"].into_iter(), "içe"), [0]);
+        assert_eq!(find(["AÇIK SIRALAR"].into_iter(), "sıra"), [0]);
     }
 
     #[test]

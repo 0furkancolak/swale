@@ -72,13 +72,13 @@ pub async fn roles(server: &Server) -> Result<Vec<Role>> {
              WHERE u.User NOT LIKE 'mysql.%'
              GROUP BY u.User, u.Host, u.account_locked, u.Super_priv ORDER BY u.User, u.Host"
         }
-        other => bail!("Swale cannot manage the users of {} yet", other.label()),
+        other => bail!(said!("Swale cannot manage the users of %{other} yet", other = other.label())),
     };
     let result = server.run(query, MAX_ROWS).await?;
     let roles = result.rows.into_iter().map(|row| {
         let Ok([Some(name), Some(host), can_login, is_administrator, member_of]) = <[_; 5]>::try_from(row)
         else {
-            bail!("The server described a user in an unexpected way");
+            bail!(said!("The server described a user in an unexpected way"));
         };
         let is_true = |value: Option<String>| value.as_deref() == Some("1");
         Ok(Role {
@@ -141,7 +141,7 @@ pub async fn rights(server: &Server) -> Result<QueryResult> {
              FROM information_schema.TABLE_PRIVILEGES GROUP BY GRANTEE, TABLE_SCHEMA, TABLE_NAME
              ORDER BY 1, 2, 3"
         }
-        other => bail!("Swale cannot manage the users of {} yet", other.label()),
+        other => bail!(said!("Swale cannot manage the users of %{other} yet", other = other.label())),
     };
     server.run(query, MAX_ROWS).await
 }
@@ -152,16 +152,16 @@ pub async fn password_storage(server: &Server) -> Result<Storage> {
         Engine::Postgres => Storage::Scram,
         Engine::MySql if is_mariadb => Storage::Native,
         Engine::MySql => Storage::CachingSha2,
-        other => bail!("Swale cannot manage the users of {} yet", other.label()),
+        other => bail!(said!("Swale cannot manage the users of %{other} yet", other = other.label())),
     })
 }
 
 /// A user that can log in and do nothing else yet.
 pub fn create_user(engine: Engine, role: &Role, storage: Storage, password: &str) -> Result<Vec<Step>> {
-    ensure!(!role.name.trim().is_empty(), "Give the user a name");
+    ensure!(!role.name.trim().is_empty(), said!("Give the user a name"));
     ensure!(
         engine != Engine::MySql || !role.host.is_empty(),
-        "Say where the user connects from, or % for anywhere"
+        said!("Say where the user connects from, or % for anywhere")
     );
     let (name, clause) = (role.reference(engine), password::clause(storage, password)?);
     Ok(vec![Step::quick(match engine {
@@ -252,10 +252,10 @@ pub fn change_rights(
     scope: &Scope,
     role: &Role,
 ) -> Result<Vec<Step>> {
-    ensure!(!rights.is_empty(), "Choose at least one right");
+    ensure!(!rights.is_empty(), said!("Choose at least one right"));
     let known = scope.rights(engine);
     if let Some(unknown) = rights.iter().find(|right| !known.contains(right)) {
-        bail!("{unknown} is not a right here");
+        bail!(said!("%{unknown} is not a right here", unknown));
     }
     let (rights, object, role) = (rights.join(", "), scope.reference(engine), role.reference(engine));
     Ok(vec![Step::quick(match given {
@@ -277,7 +277,7 @@ pub struct ReadOnlyUser<'a> {
 }
 
 pub fn create_read_only_user(engine: Engine, storage: Storage, user: &ReadOnlyUser) -> Result<Vec<Step>> {
-    ensure!(!user.database.is_empty(), "Choose a database");
+    ensure!(!user.database.is_empty(), said!("Choose a database"));
     let mut steps = create_user(engine, user.role, storage, user.password)?;
     let role = user.role.reference(engine);
     if engine == Engine::MySql {
@@ -285,7 +285,7 @@ pub fn create_read_only_user(engine: Engine, storage: Storage, user: &ReadOnlyUs
         steps.push(Step::quick(format!("GRANT SELECT, SHOW VIEW ON {database} TO {role}")));
         return Ok(steps);
     }
-    ensure!(!user.schemas.is_empty(), "Choose at least one schema");
+    ensure!(!user.schemas.is_empty(), said!("Choose at least one schema"));
     let database = identifier(engine, user.database);
     steps.push(Step::quick(format!("ALTER ROLE {role} SET default_transaction_read_only = on")));
     steps.push(Step::quick(format!("GRANT CONNECT ON DATABASE {database} TO {role}")));
@@ -319,7 +319,7 @@ pub async fn rights_of_everyone(server: &Server, schemas: &[String]) -> Result<V
     let result = server.run(&query, MAX_ROWS).await?;
     let warnings = result.rows.into_iter().filter_map(|row| row.into_iter().next().flatten());
     Ok(warnings
-        .map(|schema| format!("Everyone may create tables in {schema}, and so may this user."))
+        .map(|schema| tr!("Everyone may create tables in %{schema}, and so may this user.", schema))
         .collect())
 }
 

@@ -73,7 +73,7 @@ pub fn propose(
                 let finishing = window.spawn(cx, async move |cx| {
                     let result = running.await;
                     _ = cx.update(|window, cx| {
-                        show_result(&result, "Done", window, cx);
+                        show_result(&result, tr!("Done"), window, cx);
                         on_finished(&result, window, cx);
                     });
                 });
@@ -95,9 +95,9 @@ async fn outlook(server: &Server, steps: &[Step]) -> Outlook {
     }
 }
 
-pub fn show_result<T>(result: &Result<T>, success: &str, window: &mut Window, cx: &mut App) {
+pub fn show_result<T>(result: &Result<T>, success: String, window: &mut Window, cx: &mut App) {
     let notification = match result {
-        Ok(_) => Notification::success(success.to_owned()),
+        Ok(_) => Notification::success(success),
         Err(error) => Notification::error(format!("{error:#}")),
     };
     window.push_notification(notification, cx);

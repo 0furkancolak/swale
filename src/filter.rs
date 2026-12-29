@@ -51,19 +51,19 @@ impl Operator {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Is => "is",
-            Self::IsNot => "is not",
-            Self::Contains => "contains",
-            Self::ContainsNot => "does not contain",
-            Self::StartsWith => "starts with",
-            Self::EndsWith => "ends with",
-            Self::More => "is more than",
-            Self::AtLeast => "is at least",
-            Self::Less => "is less than",
-            Self::AtMost => "is at most",
-            Self::OneOf => "is one of",
-            Self::IsNull => "is NULL",
-            Self::IsNotNull => "is not NULL",
+            Self::Is => phrase!("is"),
+            Self::IsNot => phrase!("is not"),
+            Self::Contains => phrase!("contains"),
+            Self::ContainsNot => phrase!("does not contain"),
+            Self::StartsWith => phrase!("starts with"),
+            Self::EndsWith => phrase!("ends with"),
+            Self::More => phrase!("is more than"),
+            Self::AtLeast => phrase!("is at least"),
+            Self::Less => phrase!("is less than"),
+            Self::AtMost => phrase!("is at most"),
+            Self::OneOf => phrase!("is one of"),
+            Self::IsNull => phrase!("is NULL"),
+            Self::IsNotNull => phrase!("is not NULL"),
         }
     }
 
@@ -106,13 +106,16 @@ impl Filters {
         }
         let column_of = |condition: &Condition| {
             let column = columns.iter().find(|column| column.name == condition.column);
-            column.with_context(|| format!("There is no column {}", condition.column))
+            column.with_context(|| said!("There is no column %{column}", column = condition.column))
         };
         if engine == Engine::MongoDb {
             let mut parts = Vec::new();
             if !self.typed.trim().is_empty() {
                 let typed: Value = serde_json::from_str(&self.typed).with_context(|| {
-                    format!("The filter is not a JSON object like {}", engine.filter_example())
+                    tr!(
+                        "The filter is not a JSON object like %{filter_example}",
+                        filter_example = engine.filter_example()
+                    )
                 })?;
                 parts.push(typed);
             }
@@ -122,7 +125,7 @@ impl Filters {
             return Ok(json!({ "$and": parts }).to_string());
         }
         if !engine.speaks_sql() {
-            bail!("{} rows are filtered by typing", engine.label());
+            bail!(said!("%{engine} rows are filtered by typing", engine = engine.label()));
         }
         let mut parts = Vec::new();
         if !self.typed.trim().is_empty() {

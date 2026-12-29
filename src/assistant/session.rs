@@ -68,8 +68,8 @@ impl Session {
         file: &'a Path,
         prompt: Option<String>,
     ) -> Result<Program<'a>> {
-        let swale = env::current_exe().context("Swale does not know where it is installed")?;
-        let swale = swale.to_str().context("The path of Swale is not readable text")?;
+        let swale = env::current_exe().context(said!("Swale does not know where it is installed"))?;
+        let swale = swale.to_str().context(said!("The path of Swale is not readable text"))?;
         let mut arguments = match agent {
             Agent::Claude => self.claude(swale)?,
             Agent::Codex => codex(swale),

@@ -153,7 +153,7 @@ impl ChangesPage {
                 let is_whole = matches!(finding, Finding::Looked { verdict: Verdict::Whole, .. });
                 if matches!(finding, Finding::Looked { verdict: Verdict::NameTaken(_), .. }) {
                     let make = |window: &mut Window, cx: &mut Context<InputState>| {
-                        InputState::new(window, cx).placeholder("Another name")
+                        InputState::new(window, cx).placeholder(tr!("Another name"))
                     };
                     page.new_names.entry(found_id.clone()).or_insert_with(|| cx.new(|cx| make(window, cx)));
                 }
@@ -208,15 +208,15 @@ impl ChangesPage {
 
     fn delete_for_good(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let page = cx.weak_entity();
-        let delete = Answer::new("delete-record", "Delete for good", move |_, cx| {
+        let delete = Answer::new("delete-record", tr!("Delete for good"), move |_, cx| {
             _ = page.update(cx, |page, cx| {
                 let deleted = Store::open_default().and_then(|store| store.delete(&id));
                 page.read_again(cx);
                 page.error = deleted.err().map(|error| format!("{error:#}"));
             });
         });
-        let title = "Delete this record?".to_owned();
-        let description = "The change itself stays. After this it cannot be undone.";
+        let title = tr!("Delete this record?");
+        let description = tr!("The change itself stays. After this it cannot be undone.");
         ask(title, description, vec![delete.loses_data()], window, cx);
     }
 
@@ -254,14 +254,14 @@ impl ChangesPage {
         let undo = Button::new(SharedString::from(format!("undo-{}", entry.id)))
             .outline()
             .small()
-            .label("Undo")
+            .label(tr!("Undo"))
             .loading(is_busy)
             .on_click(cx.listener(move |page, _, window, cx| page.look_back(undone.clone(), window, cx)));
         let delete = Button::new(SharedString::from(format!("delete-{}", entry.id)))
             .ghost()
             .small()
             .icon(IconName::Trash)
-            .tooltip("Delete the record for good")
+            .tooltip(tr!("Delete the record for good"))
             .on_click(cx.listener(move |page, _, window, cx| {
                 page.delete_for_good(deleted.clone(), window, cx);
             }));
@@ -271,14 +271,19 @@ impl ChangesPage {
 
     fn outlook_of(&self, entry: &Entry) -> String {
         let author = &entry.proposed_by;
-        let proposed = if author == "person" { String::new() } else { format!("Proposed by {author}. ") };
+        let proposed =
+            if author == "person" { String::new() } else { tr!("Proposed by %{author}. ", author) };
         let state = match (entry.is_kept, entry.state) {
-            (false, _) => "Cannot be undone, it was made without a record.".to_owned(),
-            (true, State::Undone) => "Undone.".to_owned(),
-            (true, State::Sent) => "Swale does not know yet whether it happened.".to_owned(),
+            (false, _) => tr!("Cannot be undone, it was made without a record."),
+            (true, State::Undone) => tr!("Undone."),
+            (true, State::Sent) => tr!("Swale does not know yet whether it happened."),
             (true, State::Done) => {
                 let left = entry.until().duration_since(SystemTime::now()).unwrap_or_default();
-                format!("Can be undone for {}. The record takes {}.", span(left.as_secs()), size(entry.bytes))
+                tr!(
+                    "Can be undone for %{seconds}. The record takes %{bytes}.",
+                    seconds = span(left.as_secs()),
+                    bytes = size(entry.bytes)
+                )
             }
         };
         proposed + &state
@@ -292,24 +297,29 @@ impl ChangesPage {
                 return Some(error_text("look-back-error", error.clone(), cx).into_any_element());
             }
             Finding::Looked { verdict: Verdict::No(reason), .. } => {
-                (format!("This cannot be undone. {reason}"), None)
+                (tr!("This cannot be undone. %{reason}", reason), None)
             }
             Finding::Looked { verdict: Verdict::NameTaken(name), .. } => {
                 return Some(self.render_new_name(entry, name, cx));
             }
             Finding::Looked { verdict: Verdict::Together(later), .. } => {
                 let count = later.len() as u64;
-                let changes = counted(count, "later change");
-                let text =
-                    format!("{changes} of Swale touched the same rows. They can only go back together.");
-                (text, Some(format!("Undo all {}", count + 1)))
+                let text = counted!(
+                    count,
+                    "%{count} later change of Swale touched the same rows. They can only go back together.",
+                    "%{count} later changes of Swale touched the same rows. They can only go back together.",
+                    count
+                );
+                (text, Some(tr!("Undo all %{count}", count = count + 1)))
             }
             Finding::Looked { verdict: Verdict::Part { changed, left }, .. } => {
-                let text = format!(
-                    "{} changed since, by somebody else. Swale leaves those as they are.",
-                    counted(*changed, "row")
+                let text = counted!(
+                    *changed,
+                    "%{count} row changed since, by somebody else. Swale leaves it as it is.",
+                    "%{count} rows changed since, by somebody else. Swale leaves those as they are.",
+                    count = changed
                 );
-                (text, (*left > 0).then(|| format!("Undo the other {left}")))
+                (text, (*left > 0).then(|| tr!("Undo the other %{left}", left)))
             }
         };
         let id = entry.id.clone();
@@ -335,9 +345,9 @@ impl ChangesPage {
         let look = Button::new(SharedString::from(format!("new-name-{id}")))
             .outline()
             .small()
-            .label("Use this name")
+            .label(tr!("Use this name"))
             .on_click(cx.listener(move |page, _, window, cx| page.look_back(id.clone(), window, cx)));
-        let text = format!("There is another database called {taken} by now. It stays as it is.");
+        let text = tr!("There is another database called %{taken} by now. It stays as it is.", taken);
         let input =
             self.new_names.get(&entry.id).map(|input| div().w(px(200.)).child(Input::new(input).small()));
         let row = h_flex().gap_3().text_sm().child(div().flex_1().min_w_0().child(text));
@@ -351,21 +361,23 @@ impl Render for ChangesPage {
             .ghost()
             .small()
             .icon(IconName::RefreshCw)
-            .tooltip_with_action("Reload", &ReloadPage, None)
+            .tooltip_with_action(tr!("Reload"), &ReloadPage, None)
             .loading(matches!(self.listing, Listing::Reading { .. }))
             .on_click(cx.listener(|page, _, _, cx| page.read_again(cx)));
-        let header = bar(cx).justify_between().child(div().font_medium().child("Changes")).child(again);
+        let header = bar(cx).justify_between().child(div().font_medium().child(tr!("Changes"))).child(again);
         let content = match &self.listing {
             Listing::Reading { .. } => {
-                message("Reading the changes", "", cx).child(Spinner::new()).into_any_element()
+                message(tr!("Reading the changes"), "", cx).child(Spinner::new()).into_any_element()
             }
             Listing::Failed(error) => {
-                message("The changes could not be read", error.clone(), cx).into_any_element()
+                message(tr!("The changes could not be read"), error.clone(), cx).into_any_element()
             }
             Listing::Read(entries) if entries.is_empty() => {
-                let detail = "What you change here is listed for 7 days, with a way to take it back. Older records are \
-                              deleted while Swale runs.";
-                message("No changes yet", detail, cx).into_any_element()
+                let detail = tr!(
+                    "What you change here is listed for 7 days, with a way to take it back. Older records are \
+                              deleted while Swale runs."
+                );
+                message(tr!("No changes yet"), detail, cx).into_any_element()
             }
             Listing::Read(entries) => {
                 let entries = entries.clone();
@@ -388,38 +400,64 @@ fn readable(name: &str, entry: &Entry, text: String) -> Label {
 fn what_happened(entry: &Entry) -> String {
     let counts = &entry.counts;
     let what = if !entry.undoes.is_empty() {
-        format!("Undid {}", counted(entry.undoes.len() as u64, "change"))
+        let count = entry.undoes.len();
+        counted!(count, "Undid %{count} change", "Undid %{count} changes", count)
     } else {
-        let parts = [("added", counts.inserted), ("changed", counts.updated), ("deleted", counts.deleted)];
-        let parts = parts.into_iter().filter(|(_, count)| *count > 0);
-        let parts: Vec<_> = parts.map(|(verb, count)| format!("{} {verb}", counted(count, "row"))).collect();
+        let added = counts.inserted;
+        let changed = counts.updated;
+        let deleted = counts.deleted;
+        let parts = [
+            (added, counted!(added, "%{count} row added", "%{count} rows added", count = added)),
+            (changed, counted!(changed, "%{count} row changed", "%{count} rows changed", count = changed)),
+            (deleted, counted!(deleted, "%{count} row deleted", "%{count} rows deleted", count = deleted)),
+        ];
+        let parts: Vec<_> = parts.into_iter().filter(|(count, _)| *count > 0).map(|(_, text)| text).collect();
         match entry.rows {
             _ if !parts.is_empty() => parts.join(", "),
-            Some(rows) => format!("Changed {}", counted(rows, "row")),
-            None => "Ran a statement".to_owned(),
+            Some(rows) => {
+                counted!(rows, "Changed %{count} row", "Changed %{count} rows", count = rows)
+            }
+            None => tr!("Ran a statement"),
         }
     };
     let Some(tables) = entry.tables.as_ref().filter(|tables| !tables.is_empty()) else { return what };
     let names: Vec<_> = tables.iter().map(|table| table.name.as_str()).collect();
-    format!("{what} in {}", names.join(", "))
-}
-
-fn counted(count: u64, thing: &str) -> String {
-    if count == 1 { format!("1 {thing}") } else { format!("{count} {thing}s") }
+    tr!("%{what} in %{names}", what, names = names.join(", "))
 }
 
 fn time_ago(milliseconds: u64) -> String {
     let seconds = now_in_milliseconds().saturating_sub(milliseconds) / 1000;
-    if seconds < 60 { "just now".to_owned() } else { format!("{} ago", span(seconds)) }
+    let (count, unit) = largest_unit(seconds);
+    match unit {
+        _ if seconds < 60 => tr!("just now"),
+        Unit::Day => counted!(count, "%{count} day ago", "%{count} days ago", count),
+        Unit::Hour => counted!(count, "%{count} hour ago", "%{count} hours ago", count),
+        Unit::Minute => counted!(count, "%{count} minute ago", "%{count} minutes ago", count),
+    }
+}
+
+enum Unit {
+    Day,
+    Hour,
+    Minute,
+}
+
+fn largest_unit(seconds: u64) -> (u64, Unit) {
+    let (minute, hour, day) = (60, 60 * 60, 24 * 60 * 60);
+    match seconds {
+        _ if seconds >= day => (seconds / day, Unit::Day),
+        _ if seconds >= hour => (seconds / hour, Unit::Hour),
+        _ => ((seconds / minute).max(1), Unit::Minute),
+    }
 }
 
 /// The largest whole unit, such as `6 days`.
 fn span(seconds: u64) -> String {
-    let (minute, hour, day) = (60, 60 * 60, 24 * 60 * 60);
-    match seconds {
-        _ if seconds >= day => counted(seconds / day, "day"),
-        _ if seconds >= hour => counted(seconds / hour, "hour"),
-        _ => counted((seconds / minute).max(1), "minute"),
+    let (count, unit) = largest_unit(seconds);
+    match unit {
+        Unit::Day => counted!(count, "%{count} day", "%{count} days", count),
+        Unit::Hour => counted!(count, "%{count} hour", "%{count} hours", count),
+        Unit::Minute => counted!(count, "%{count} minute", "%{count} minutes", count),
     }
 }
 

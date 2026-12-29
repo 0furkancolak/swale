@@ -129,7 +129,7 @@ impl Dialect {
             DefaultValue::Literal(literal) => {
                 let is_known = matches!(literal.as_str(), "true" | "false" | "null");
                 if !is_known && literal.parse::<f64>().is_err() {
-                    bail!("{literal} is not a number");
+                    bail!(said!("%{literal} is not a number", literal));
                 }
                 literal.clone()
             }
@@ -254,7 +254,9 @@ impl Dialect {
         let name = index.name.clone().unwrap_or_else(|| index_name(&table.name, index));
         let method = index.method.as_deref().filter(|method| *method != "btree");
         let method = match method {
-            Some(method) if !method.chars().all(is_name_part) => bail!("{method} is not a type of index"),
+            Some(method) if !method.chars().all(is_name_part) => {
+                bail!(said!("%{method} is not a type of index", method))
+            }
             // Behind the columns on MySQL, before them on PostgreSQL.
             Some(method) if self == Self::Postgres => format!("USING {method} "),
             _ => String::new(),
@@ -392,12 +394,14 @@ fn skip_type(rest: &mut std::iter::Peekable<std::str::Chars<'_>>) {
 
 fn safe_expression(expression: &str) -> Result<&str> {
     let expression = expression.trim();
-    let refused = |reason: &str| bail!("The expression {expression} cannot be used: {reason}");
+    let refused = |reason: &str| {
+        bail!(said!("The expression %{expression} cannot be used: %{reason}", expression, reason))
+    };
     if expression.is_empty() {
-        return refused("it is empty");
+        return refused(&tr!("it is empty"));
     }
     if expression.contains('\\') {
-        return refused("servers disagree about backslashes");
+        return refused(&tr!("servers disagree about backslashes"));
     }
     let mut depth = 0_usize;
     let mut quote = None;
@@ -411,20 +415,20 @@ fn safe_expression(expression: &str) -> Result<&str> {
             match next {
                 '\'' | '"' | '`' => quote = Some(next),
                 '(' => depth += 1,
-                ')' if depth == 0 => return refused("it closes a parenthesis that it did not open"),
+                ')' if depth == 0 => return refused(&tr!("it closes a parenthesis that it did not open")),
                 ')' => depth -= 1,
-                ';' => return refused("it holds a semicolon"),
-                '$' | '#' => return refused("it holds a sign that can start a comment or a text"),
-                ',' if depth == 0 => return refused("it holds a comma"),
-                '-' if previous == '-' => return refused("it holds a comment"),
-                '*' if previous == '/' => return refused("it holds a comment"),
+                ';' => return refused(&tr!("it holds a semicolon")),
+                '$' | '#' => return refused(&tr!("it holds a sign that can start a comment or a text")),
+                ',' if depth == 0 => return refused(&tr!("it holds a comma")),
+                '-' if previous == '-' => return refused(&tr!("it holds a comment")),
+                '*' if previous == '/' => return refused(&tr!("it holds a comment")),
                 _ => {}
             }
         }
         previous = if quote.is_some() { ' ' } else { next };
     }
     if quote.is_some() || depth > 0 {
-        return refused("a quote or a parenthesis is not closed");
+        return refused(&tr!("a quote or a parenthesis is not closed"));
     }
     Ok(expression)
 }
@@ -440,7 +444,7 @@ fn safe_type(data_type: &str) -> Result<&str> {
         text.to_lowercase().split(|next: char| !is_name_part(next)).any(|word| words.contains(&word))
     });
     if has_clause || !outside_quotes.clone().all(is_plain) {
-        bail!("{data_type} is not a type");
+        bail!(said!("%{data_type} is not a type", data_type));
     }
     Ok(data_type)
 }

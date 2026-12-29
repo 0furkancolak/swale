@@ -40,27 +40,27 @@ const REFRESH_INTERVAL: Duration = Duration::from_secs(3);
 const MAX_VISIBLE_POOLS: usize = 6;
 
 const SESSION_COLUMNS: &[ListColumn] = &[
-    ListColumn::text("Session", 90.),
-    ListColumn::text("User", 120.),
-    ListColumn::text("Database", 120.),
-    ListColumn::text("Application", 140.),
-    ListColumn::text("Client", 140.),
-    ListColumn::text("State", 150.),
-    ListColumn::number("For", 90.),
-    ListColumn::text("Query", 520.),
+    ListColumn::text(phrase!("Session"), 90.),
+    ListColumn::text(phrase!("User"), 120.),
+    ListColumn::text(phrase!("Database"), 120.),
+    ListColumn::text(phrase!("Application"), 140.),
+    ListColumn::text(phrase!("Client"), 140.),
+    ListColumn::text(phrase!("State"), 150.),
+    ListColumn::number(phrase!("For"), 90.),
+    ListColumn::text(phrase!("Query"), 520.),
 ];
 const STATE_COLUMN: usize = 5;
 
 const POOL_COLUMNS: &[ListColumn] = &[
-    ListColumn::text("Database", 140.),
-    ListColumn::text("User", 140.),
-    ListColumn::text("Mode", 110.),
-    ListColumn::number("Clients active", 120.),
-    ListColumn::number("Clients waiting", 120.),
-    ListColumn::number("Longest wait", 110.),
-    ListColumn::number("Servers in use", 120.),
-    ListColumn::number("Servers idle", 110.),
-    ListColumn::number("Pool size", 90.),
+    ListColumn::text(phrase!("Database"), 140.),
+    ListColumn::text(phrase!("User"), 140.),
+    ListColumn::text(phrase!("Mode"), 110.),
+    ListColumn::number(phrase!("Clients active"), 120.),
+    ListColumn::number(phrase!("Clients waiting"), 120.),
+    ListColumn::number(phrase!("Longest wait"), 110.),
+    ListColumn::number(phrase!("Servers in use"), 120.),
+    ListColumn::number(phrase!("Servers idle"), 110.),
+    ListColumn::number(phrase!("Pool size"), 90.),
 ];
 const WAITING_CLIENTS_COLUMN: usize = 4;
 
@@ -81,8 +81,8 @@ impl EventEmitter<ConnectionLost> for ActivityView {}
 
 impl ActivityView {
     pub fn new(server: Arc<Server>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let sessions = cx.new(|cx| new_list(SESSION_COLUMNS, "No other sessions", window, cx));
-        let pools = cx.new(|cx| new_list(POOL_COLUMNS, "No client has used a pool yet", window, cx));
+        let sessions = cx.new(|cx| new_list(SESSION_COLUMNS, phrase!("No other sessions"), window, cx));
+        let pools = cx.new(|cx| new_list(POOL_COLUMNS, phrase!("No client has used a pool yet"), window, cx));
         let selection = cx.observe(&sessions, |_, _, cx| cx.notify());
         Self {
             server,
@@ -169,9 +169,9 @@ impl ActivityView {
             author: Author::Person,
             outlook: Outlook::CannotBeUndone(Loss {
                 reason: match ending {
-                    Ending::Query => "The program that sent the query gets an error.".into(),
+                    Ending::Query => tr!("The program that sent the query gets an error."),
                     Ending::Session => {
-                        "The server disconnects the program and rolls back what it has open.".into()
+                        tr!("The server disconnects the program and rolls back what it has open.")
                     }
                 },
                 lost: vec![describe_session(ending, &session)],
@@ -258,8 +258,8 @@ impl ActivityView {
     /// The selected session with room to read its query.
     fn render_session(&self, session: &Session, cx: &mut Context<Self>) -> Div {
         let endings = [
-            ("cancel-query", "Cancel query", Ending::Query),
-            ("end-session", "End session", Ending::Session),
+            ("cancel-query", tr!("Cancel query"), Ending::Query),
+            ("end-session", tr!("End session"), Ending::Session),
         ];
         let actions = endings.into_iter().filter_map(|(id, label, ending)| {
             let statement = self.monitor.as_ref()?.statement(ending, session)?;
@@ -306,7 +306,7 @@ impl Render for ActivityView {
             let delay = if self.activity.is_some() { REFRESH_INTERVAL } else { Duration::ZERO };
             self.refresh_after(delay, cx);
         }
-        let header = bar(cx).child(div().font_medium().child("Activity"));
+        let header = bar(cx).child(div().font_medium().child(tr!("Activity")));
         let failure = self.error.clone().map(|error| {
             h_flex()
                 .flex_shrink_0()
@@ -321,7 +321,7 @@ impl Render for ActivityView {
         let content = match &self.activity {
             Some(activity) => self.render_activity(activity, cx),
             None if self.error.is_some() => div().flex_1(),
-            None => message("Asking the server", "", cx),
+            None => message(tr!("Asking the server"), "", cx),
         };
         v_flex().size_full().child(header).child(content).children(failure)
     }
@@ -330,16 +330,16 @@ impl Render for ActivityView {
 /// Without its query, whose values may be nobody's business and which is in view behind the dialog.
 fn describe_session(ending: Ending, session: &Session) -> String {
     let what = match ending {
-        Ending::Query => "The running query of session",
-        Ending::Session => "Session",
+        Ending::Query => tr!("The running query of session %{id}", id = session.id),
+        Ending::Session => tr!("Session %{session}", session = session.id),
     };
     let details = [
-        ("user", &session.user),
-        ("database", &session.database),
-        ("application", &session.application),
-        ("client", &session.client),
+        (tr!("user"), &session.user),
+        (tr!("database"), &session.database),
+        (tr!("application"), &session.application),
+        (tr!("client"), &session.client),
     ];
-    let mut text = format!("{what} {}", session.id);
+    let mut text = what;
     for (label, value) in details.iter().filter(|(_, value)| !value.is_empty()) {
         text.push_str(&format!(", {label} {value}"));
     }
@@ -349,7 +349,7 @@ fn describe_session(ending: Ending, session: &Session) -> String {
 fn render_figures(figures: &[Figure], cx: &App) -> Div {
     let theme = cx.theme();
     let figures = figures.iter().map(|figure| {
-        h_flex().gap_1p5().child(div().text_color(theme.muted_foreground).child(figure.label)).child(
+        h_flex().gap_1p5().child(div().text_color(theme.muted_foreground).child(figure.label.clone())).child(
             div()
                 .font_medium()
                 .when(figure.is_alarming, |this| this.text_color(theme.danger))
@@ -375,7 +375,7 @@ fn describe_state(session: &Session) -> String {
     if session.blocked_by.is_empty() {
         session.state.clone()
     } else {
-        format!("waiting for {}", session.blocked_by.join(", "))
+        tr!("waiting for %{blocked_by}", blocked_by = session.blocked_by.join(", "))
     }
 }
 
@@ -507,7 +507,7 @@ impl TableDelegate for List {
     fn column(&self, index: usize, _: &App) -> Column {
         let info = &self.columns[index];
         let side = px(12.);
-        let column = Column::new(info.name, info.name)
+        let column = Column::new(info.name, tr!(info.name))
             .movable(false)
             .width(self.widths[index])
             .paddings(Edges { left: side, right: side, ..Edges::default() });
@@ -543,7 +543,7 @@ impl TableDelegate for List {
 
     fn render_empty(&mut self, _: &mut Window, cx: &mut Context<TableState<Self>>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
-        h_flex().size_full().justify_center().text_sm().text_color(muted).child(self.empty_text)
+        h_flex().size_full().justify_center().text_sm().text_color(muted).child(tr!(self.empty_text))
     }
 }
 

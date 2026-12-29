@@ -61,9 +61,10 @@ impl EventEmitter<ClaudeEvent> for ClaudeBar {}
 
 impl ClaudeBar {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let request =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Ask Claude for a design or a change to it"));
-        let key = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("Claude API key"));
+        let request = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(tr!("Ask Claude for a design or a change to it"))
+        });
+        let key = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(tr!("Claude API key")));
         let subscriptions = [
             cx.subscribe(&request, |_, request, event, cx| {
                 let text = request.read(cx).value().trim().to_owned();
@@ -157,7 +158,7 @@ impl ClaudeBar {
         let current = self.model;
         Button::new("design-model").ghost().small().label(current.label()).dropdown_caret(true).dropdown_menu(
             move |menu, _, _| {
-                let menu = menu.label("Sees the design, never rows").separator();
+                let menu = menu.label(tr!("Sees the design, never rows")).separator();
                 Model::ALL.into_iter().fold(menu, |menu, model| {
                     let bar = bar.clone();
                     let item = PopupMenuItem::new(model.label()).checked(model == current);
@@ -177,11 +178,13 @@ impl ClaudeBar {
                 let save = Button::new("save-design-key")
                     .primary()
                     .small()
-                    .label("Save key")
+                    .label(tr!("Save key"))
                     .on_click(cx.listener(|bar, _, window, cx| bar.save_key(window, cx)));
-                let field = Input::new(&self.key).id("claude-key").aria_label("Claude API key").small();
-                let note = format!(
-                    "{reason} It is kept in the {SECRET_STORE}, and Anthropic bills its use. Claude sees this design, never rows."
+                let field = Input::new(&self.key).id("claude-key").aria_label(tr!("Claude API key")).small();
+                let note = tr!(
+                    "%{reason} It is kept in the %{store}, and Anthropic bills its use. Claude sees this design, never rows.",
+                    reason,
+                    store = tr!(SECRET_STORE)
                 );
                 let form = v_flex()
                     .gap_2()
@@ -206,12 +209,12 @@ impl Render for ClaudeBar {
         let spinner = is_asking.then(|| Spinner::new().small());
         let request = Input::new(&self.request)
             .id("describe-design")
-            .aria_label("Describe what you need")
+            .aria_label(tr!("Describe what you need"))
             .appearance(false)
             .px_0()
             .disabled(is_asking);
         let stop = is_asking.then(|| {
-            let stop = Button::new("stop-claude").ghost().small().label("Stop");
+            let stop = Button::new("stop-claude").ghost().small().label(tr!("Stop"));
             stop.on_click(cx.listener(|bar, _, _, cx| bar.stop(cx)))
         });
         let answer = self

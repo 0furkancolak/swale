@@ -48,7 +48,12 @@ struct Field {
 }
 
 impl Field {
-    fn new(text: &str, placeholder: &'static str, window: &mut Window, cx: &mut Context<TableForm>) -> Self {
+    fn new(
+        text: &str,
+        placeholder: impl Into<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<TableForm>,
+    ) -> Self {
         let (state, typing) =
             text_field(text, placeholder, window, cx, |form: &mut TableForm, cx| form.plan(cx));
         Self { state, _typing: typing }
@@ -58,7 +63,7 @@ impl Field {
         text_of(&self.state, cx)
     }
 
-    fn input(&self, id: impl Into<ElementId>, label: &'static str) -> Input {
+    fn input(&self, id: impl Into<ElementId>, label: impl Into<SharedString>) -> Input {
         Input::new(&self.state).id(id).aria_label(label).small()
     }
 }
@@ -209,29 +214,32 @@ impl TableForm {
 
     fn render_columns(&self, rows: &Rows, cx: &mut Context<Self>) -> Div {
         let captions = [
-            ("Name", NAME_WIDTH),
-            ("Type", TYPE_WIDTH),
-            ("Default", DEFAULT_WIDTH),
-            ("Required", FLAG_WIDTH),
-            ("Key", FLAG_WIDTH),
-            ("Counts up", FLAG_WIDTH),
+            (tr!("Name"), NAME_WIDTH),
+            (tr!("Type"), TYPE_WIDTH),
+            (tr!("Default"), DEFAULT_WIDTH),
+            (tr!("Required"), FLAG_WIDTH),
+            (tr!("Key"), FLAG_WIDTH),
+            (tr!("Counts up"), FLAG_WIDTH),
         ];
         let captions = captions.map(|(label, width)| heading(label, cx).w(px(width)).flex_shrink_0());
-        let captions = h_flex().gap_2().children(captions).child(heading("Comment", cx));
+        let captions = h_flex().gap_2().children(captions).child(heading(tr!("Comment"), cx));
         let columns = rows.columns.iter().enumerate().map(|(index, column)| {
             let is_key = rows.primary_key.contains(&index);
-            let flag = |name: &'static str, label: &'static str, checked: bool| {
+            let flag = |name: &'static str, label: String, checked: bool| {
                 Checkbox::new((name, index)).accessibility_label(label).checked(checked)
             };
             let cell = |width: f32| div().w(px(width)).flex_shrink_0();
             h_flex()
                 .gap_2()
-                .child(cell(NAME_WIDTH).child(column.name.input(("column-name", index), "Column name")))
-                .child(cell(TYPE_WIDTH).child(column.data_type.input(("column-type", index), "Type")))
-                .child(cell(DEFAULT_WIDTH).child(column.default.input(("column-default", index), "Default")))
+                .child(cell(NAME_WIDTH).child(column.name.input(("column-name", index), tr!("Column name"))))
+                .child(cell(TYPE_WIDTH).child(column.data_type.input(("column-type", index), tr!("Type"))))
+                .child(
+                    cell(DEFAULT_WIDTH)
+                        .child(column.default.input(("column-default", index), tr!("Default"))),
+                )
                 .child(
                     cell(FLAG_WIDTH).child(
-                        flag("column-required", "Required", column.is_required || is_key)
+                        flag("column-required", tr!("Required"), column.is_required || is_key)
                             .disabled(is_key)
                             .on_click(cx.listener(move |form, checked: &bool, _, cx| {
                                 form.change_rows(cx, |rows| rows.columns[index].is_required = *checked);
@@ -239,14 +247,14 @@ impl TableForm {
                     ),
                 )
                 .child(cell(FLAG_WIDTH).child(
-                    flag("column-key", "Part of the primary key", is_key).on_click(cx.listener(
+                    flag("column-key", tr!("Part of the primary key"), is_key).on_click(cx.listener(
                         move |form, checked: &bool, _, cx| {
                             form.change_rows(cx, |rows| rows.set_key(index, *checked));
                         },
                     )),
                 ))
                 .child(cell(FLAG_WIDTH).child(
-                    flag("column-increments", "Counts up", column.increments).on_click(cx.listener(
+                    flag("column-increments", tr!("Counts up"), column.increments).on_click(cx.listener(
                         move |form, checked: &bool, _, cx| {
                             form.change_rows(cx, |rows| rows.columns[index].increments = *checked);
                         },
@@ -256,13 +264,13 @@ impl TableForm {
                     div()
                         .flex_1()
                         .min_w(px(120.))
-                        .child(column.note.input(("column-note", index), "Comment")),
+                        .child(column.note.input(("column-note", index), tr!("Comment"))),
                 )
                 .child(remove_button("remove-column", index).on_click(cx.listener(move |form, _, _, cx| {
                     form.change_rows(cx, |rows| rows.remove_column(index));
                 })))
         });
-        let add = add_button("add-column", "Add column").on_click(cx.listener(|form, _, window, cx| {
+        let add = add_button("add-column", tr!("Add column")).on_click(cx.listener(|form, _, window, cx| {
             let row = column_row(None, window, cx);
             row.name.state.update(cx, |name, cx| name.focus(window, cx));
             form.change_rows(cx, |rows| rows.columns.push(row));
@@ -274,26 +282,31 @@ impl TableForm {
         let indexes = rows.indexes.iter().enumerate().map(|(index, row)| {
             h_flex()
                 .gap_2()
-                .child(div().w(px(NAME_WIDTH)).child(row.name.input(("index-name", index), "Index name")))
                 .child(
-                    div().flex_1().child(row.parts.input(("index-columns", index), "Columns of the index")),
+                    div().w(px(NAME_WIDTH)).child(row.name.input(("index-name", index), tr!("Index name"))),
                 )
                 .child(
-                    Checkbox::new(("index-unique", index)).label("Unique").checked(row.is_unique).on_click(
-                        cx.listener(move |form, checked: &bool, _, cx| {
+                    div()
+                        .flex_1()
+                        .child(row.parts.input(("index-columns", index), tr!("Columns of the index"))),
+                )
+                .child(
+                    Checkbox::new(("index-unique", index))
+                        .label(tr!("Unique"))
+                        .checked(row.is_unique)
+                        .on_click(cx.listener(move |form, checked: &bool, _, cx| {
                             form.change_rows(cx, |rows| rows.indexes[index].is_unique = *checked);
-                        }),
-                    ),
+                        })),
                 )
                 .child(remove_button("remove-index", index).on_click(cx.listener(move |form, _, _, cx| {
                     form.change_rows(cx, |rows| drop(rows.indexes.remove(index)));
                 })))
         });
-        let add = add_button("add-index", "Add index").on_click(cx.listener(|form, _, window, cx| {
+        let add = add_button("add-index", tr!("Add index")).on_click(cx.listener(|form, _, window, cx| {
             let row = index_row(Index::default(), window, cx);
             form.change_rows(cx, |rows| rows.indexes.push(row));
         }));
-        v_flex().gap_1().child(heading("Indexes", cx)).children(indexes).child(h_flex().child(add))
+        v_flex().gap_1().child(heading(tr!("Indexes"), cx)).children(indexes).child(h_flex().child(add))
     }
 
     fn render_foreign_keys(&self, rows: &Rows, cx: &mut Context<Self>) -> Div {
@@ -306,32 +319,39 @@ impl TableForm {
                         rows.foreign_keys[index].on_delete = Action::of_words(&picked)
                     });
                 });
-            let muted = |text: &'static str| {
+            let muted = |text: String| {
                 div().flex_shrink_0().text_sm().text_color(cx.theme().muted_foreground).child(text)
             };
             h_flex()
                 .gap_2()
                 .child(
-                    div().w(px(NAME_WIDTH)).child(row.columns.input(("key-columns", index), "Columns here")),
+                    div()
+                        .w(px(NAME_WIDTH))
+                        .child(row.columns.input(("key-columns", index), tr!("Columns here"))),
                 )
-                .child(muted("points to"))
-                .child(div().flex_1().child(row.table.input(("key-table", index), "Table it points to")))
+                .child(muted(tr!("points to")))
+                .child(div().flex_1().child(row.table.input(("key-table", index), tr!("Table it points to"))))
                 .child(
                     div()
                         .w(px(TYPE_WIDTH))
-                        .child(row.their_columns.input(("key-their-columns", index), "Columns there")),
+                        .child(row.their_columns.input(("key-their-columns", index), tr!("Columns there"))),
                 )
-                .child(muted("on delete"))
+                .child(muted(tr!("on delete")))
                 .child(on_delete)
                 .child(remove_button("remove-key", index).on_click(cx.listener(move |form, _, _, cx| {
                     form.change_rows(cx, |rows| drop(rows.foreign_keys.remove(index)));
                 })))
         });
-        let add = add_button("add-key", "Add foreign key").on_click(cx.listener(|form, _, window, cx| {
-            let row = foreign_key_row(None, window, cx);
-            form.change_rows(cx, |rows| rows.foreign_keys.push(row));
-        }));
-        v_flex().gap_1().child(heading("Foreign keys", cx)).children(foreign_keys).child(h_flex().child(add))
+        let add =
+            add_button("add-key", tr!("Add foreign key")).on_click(cx.listener(|form, _, window, cx| {
+                let row = foreign_key_row(None, window, cx);
+                form.change_rows(cx, |rows| rows.foreign_keys.push(row));
+            }));
+        v_flex()
+            .gap_1()
+            .child(heading(tr!("Foreign keys"), cx))
+            .children(foreign_keys)
+            .child(h_flex().child(add))
     }
 
     fn render_header(&self, rows: &Rows, cx: &mut Context<Self>) -> Div {
@@ -344,7 +364,7 @@ impl TableForm {
         let can_build_concurrently = self.dialect == Dialect::Postgres && !rows.edited.is_new();
         let index_build = can_build_concurrently.then(|| {
             Checkbox::new("concurrently")
-                .label("Build indexes without blocking writes")
+                .label(tr!("Build indexes without blocking writes"))
                 .checked(self.index_build == IndexBuild::Concurrent)
                 .on_click(cx.listener(|form, checked: &bool, _, cx| {
                     form.index_build = if *checked { IndexBuild::Concurrent } else { IndexBuild::Blocking };
@@ -355,13 +375,13 @@ impl TableForm {
         let review = Button::new("review-table")
             .primary()
             .small()
-            .label("Review")
+            .label(tr!("Review"))
             .disabled(!has_steps)
             .on_click(cx.listener(|form, _, window, cx| form.review(window, cx)));
         bar(cx)
             .children(schemas)
-            .child(rows.name.input("table-name", "Table name").max_w(px(240.)))
-            .child(rows.note.input("table-note", "Comment on the table").max_w(px(320.)))
+            .child(rows.name.input("table-name", tr!("Table name")).max_w(px(240.)))
+            .child(rows.note.input("table-note", tr!("Comment on the table")).max_w(px(320.)))
             .child(div().flex_1())
             .children(index_build)
             .child(review)
@@ -381,7 +401,7 @@ impl TableForm {
                     .p_3()
                     .text_sm()
                     .text_color(theme.muted_foreground)
-                    .child("Nothing to change")
+                    .child(tr!("Nothing to change"))
                     .into_any_element();
             }
             Ok(planned) => {
@@ -425,12 +445,12 @@ impl Render for TableForm {
     }
 }
 
-fn add_button(id: &'static str, label: &'static str) -> Button {
+fn add_button(id: &'static str, label: String) -> Button {
     Button::new(id).ghost().small().icon(IconName::Plus).label(label)
 }
 
 fn remove_button(id: &'static str, index: usize) -> Button {
-    Button::new((id, index)).ghost().small().icon(IconName::X).tooltip("Remove")
+    Button::new((id, index)).ghost().small().icon(IconName::X).tooltip(tr!("Remove"))
 }
 
 // Between the fields and the table they mean
@@ -453,8 +473,8 @@ fn rows_of(edited: Edited, window: &mut Window, cx: &mut Context<TableForm>) -> 
     let relations = edited.after_relations.iter();
     let foreign_keys = relations.map(|relation| foreign_key_row(Some(relation), window, cx)).collect();
     Rows {
-        name: Field::new(&table.name.name, "Table name", window, cx),
-        note: Field::new(table.note.as_deref().unwrap_or_default(), "Comment", window, cx),
+        name: Field::new(&table.name.name, tr!("Table name"), window, cx),
+        note: Field::new(table.note.as_deref().unwrap_or_default(), tr!("Comment"), window, cx),
         schema,
         columns,
         primary_key,
@@ -468,8 +488,8 @@ fn column_row(column: Option<&Column>, window: &mut Window, cx: &mut Context<Tab
     let shown = column.cloned().unwrap_or_default();
     let default = shown.default.as_ref().map(text_of_default).unwrap_or_default();
     ColumnRow {
-        name: Field::new(&shown.name, "Name", window, cx),
-        data_type: Field::new(&shown.data_type, "Type", window, cx),
+        name: Field::new(&shown.name, tr!("Name"), window, cx),
+        data_type: Field::new(&shown.data_type, tr!("Type"), window, cx),
         default: Field::new(&default, "", window, cx),
         note: Field::new(shown.note.as_deref().unwrap_or_default(), "", window, cx),
         is_required: shown.is_required,
@@ -480,8 +500,8 @@ fn column_row(column: Option<&Column>, window: &mut Window, cx: &mut Context<Tab
 
 fn index_row(index: Index, window: &mut Window, cx: &mut Context<TableForm>) -> IndexRow {
     IndexRow {
-        name: Field::new(index.name.as_deref().unwrap_or_default(), "Name, optional", window, cx),
-        parts: Field::new(&text_of_index_parts(&index.parts), "city, created_at desc", window, cx),
+        name: Field::new(index.name.as_deref().unwrap_or_default(), tr!("Name, optional"), window, cx),
+        parts: Field::new(&text_of_index_parts(&index.parts), tr!("city, created_at desc"), window, cx),
         is_unique: index.is_unique,
         original: index,
     }

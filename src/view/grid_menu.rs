@@ -219,22 +219,23 @@ pub fn open_column_menu(
 ) {
     let (grid, entity) = (table.delegate(), cx.entity());
     let name = grid.column_name(column).to_owned();
-    let pin_label = if grid.layout().pinned.contains(&name) { "Unpin column" } else { "Pin to the left" };
+    let pin_label =
+        if grid.layout().pinned.contains(&name) { tr!("Unpin column") } else { tr!("Pin to the left") };
     let pinned = name.clone();
     let pin = menu_item(pin_label, &entity, move |table, _, cx| {
         change_layout(table, |layout| toggle(&mut layout.pinned, &pinned), cx);
     });
     let hide = (grid.shown_columns().len() > 1).then(|| {
-        menu_item("Hide column", &entity, move |table, _, cx| {
+        menu_item(tr!("Hide column"), &entity, move |table, _, cx| {
             change_layout(table, |layout| toggle(&mut layout.hidden, &name), cx);
         })
     });
-    let for_all = [("Change in all rows…", Some(column)), ("Delete all rows…", None)].into_iter().filter_map(
-        |(label, column)| {
+    let for_all = [(tr!("Change in all rows…"), Some(column)), (tr!("Delete all rows…"), None)]
+        .into_iter()
+        .filter_map(|(label, column)| {
             let statement = grid.statement_for_all(column)?;
             Some(menu_item(label, &entity, move |_, _, cx| cx.emit(WriteStatement(statement.clone()))))
-        },
-    );
+        });
     let items: Vec<PopupMenuItem> = hide.into_iter().chain(for_all).collect();
     let menu =
         PopupMenu::build(window, cx, |menu, _, _| items.into_iter().fold(menu.item(pin), PopupMenu::item));
@@ -352,7 +353,7 @@ fn row_menu(
     let with_copy_items = |menu| copy_items.into_iter().fold(menu, PopupMenu::item);
     let menu = match column.and_then(|column| grid.reference_at(row, column)) {
         Some(reference) => menu
-            .item(menu_item(format!("Open row in {}", reference.table), table, move |_, _, cx| {
+            .item(menu_item(tr!("Open row in %{table}", table = reference.table), table, move |_, _, cx| {
                 cx.emit(reference.clone());
             }))
             .separator(),
@@ -361,7 +362,7 @@ fn row_menu(
     let menu = match column.and_then(|column| grid.filter_for(row, column)) {
         Some(filter) => menu
             .item(menu_item(
-                format!("Show only {} with this value", grid.words().many),
+                tr!("Show only %{many} with this value", many = tr!(grid.words().many)),
                 table,
                 move |_, _, cx| cx.emit(filter.clone()),
             ))
@@ -373,21 +374,24 @@ fn row_menu(
     }
     let menu = match column {
         Some(column) => {
-            let label =
-                if rows.len() == 1 { "Edit value".into() } else { format!("Edit {} values", rows.len()) };
+            let label = if rows.len() == 1 {
+                tr!("Edit value")
+            } else {
+                tr!("Edit %{count} values", count = rows.len())
+            };
             let edit = menu_item(label, table, move |table, window, cx| {
                 editing::start(table, row, column, window, cx);
             });
-            let fill_with = |label: &str, value: Option<String>| {
+            let fill_with = |label: String, value: Option<String>| {
                 let cells = cells.clone();
-                menu_item(label.to_owned(), table, move |table, window, cx| {
+                menu_item(label, table, move |table, window, cx| {
                     let cells = cells.iter().map(|(row, column)| (*row, *column, value.clone()));
                     editing::fill(table, cells.collect(), window, cx);
                 })
             };
             menu.item(edit)
-                .item(fill_with("Set to NULL", None))
-                .item(fill_with("Set to empty text", Some(String::new())))
+                .item(fill_with(tr!("Set to NULL"), None))
+                .item(fill_with(tr!("Set to empty text"), Some(String::new())))
                 .separator()
         }
         None => menu,
@@ -396,17 +400,17 @@ fn row_menu(
     let places = || rows.iter().map(|row| grid.editing.changes.place_of(*row));
     let undo = places().any(|place| grid.editing.changes.is_changed(place)).then(|| {
         let rows = rows.clone();
-        let label = format!("Undo changes to {}", words.for_count(rows.len() as u64));
+        let label = tr!("Undo changes to %{rows}", rows = words.for_count(rows.len() as u64));
         menu_item(label, table, move |table, _, cx| editing::undo_rows(table, &rows, cx))
     });
     let duplicate = grid.editing.can_add_rows().then(|| {
-        menu_item(format!("Duplicate {}", words.one), table, move |table, window, cx| {
+        menu_item(tr!("Duplicate %{one}", one = tr!(words.one)), table, move |table, window, cx| {
             editing::duplicate_row(table, row, window, cx);
         })
     });
     let delete_label = match rows.len() {
-        1 => format!("Delete {}", words.one),
-        count => format!("Delete {count} {}", words.many),
+        1 => tr!("Delete %{one}", one = tr!(words.one)),
+        count => tr!("Delete %{count} %{many}", count, many = tr!(words.many)),
     };
     let delete = menu_item(delete_label, table, move |table, _, cx| editing::delete_rows(table, &rows, cx));
     let items = [undo, duplicate, Some(delete)].into_iter().flatten();
@@ -419,22 +423,22 @@ fn copy_items(
     column: Option<usize>,
     rows: &[usize],
 ) -> Vec<PopupMenuItem> {
-    let item = |label: &str, copy_as: CopyAs| {
+    let item = |label: String, copy_as: CopyAs| {
         let rows = rows.to_vec();
-        menu_item(label.to_owned(), table, move |table, window, cx| {
+        menu_item(label, table, move |table, window, cx| {
             copying::copy_rows(table, rows.clone(), copy_as, window, cx);
         })
     };
     let mut items = vec![
-        item("Copy as CSV", CopyAs::Rows(RowFormat::Csv)),
-        item("Copy as JSON", CopyAs::Rows(RowFormat::Json)),
-        item("Copy as Markdown", CopyAs::Rows(RowFormat::Markdown)),
+        item(tr!("Copy as CSV"), CopyAs::Rows(RowFormat::Csv)),
+        item(tr!("Copy as JSON"), CopyAs::Rows(RowFormat::Json)),
+        item(tr!("Copy as Markdown"), CopyAs::Rows(RowFormat::Markdown)),
     ];
     if can_copy_inserts(grid) {
-        items.push(item("Copy as INSERT", CopyAs::Inserts));
+        items.push(item(tr!("Copy as INSERT"), CopyAs::Inserts));
     }
     if let Some(column) = column {
-        items.push(item("Copy as IN list", CopyAs::InList { column }));
+        items.push(item(tr!("Copy as IN list"), CopyAs::InList { column }));
     }
     items
 }

@@ -92,8 +92,10 @@ impl Reach {
 
     pub fn label(self) -> String {
         match self {
-            Self::Program(agent) => format!("{} on {THIS_COMPUTER}", agent.name()),
-            Self::ApiKey => "Claude with an API key".into(),
+            Self::Program(agent) => {
+                tr!("%{agent} on %{computer}", agent = agent.name(), computer = tr!(THIS_COMPUTER))
+            }
+            Self::ApiKey => tr!("Claude with an API key"),
         }
     }
 
@@ -126,7 +128,7 @@ impl Reach {
             Self::ApiKey => match tokio::task::spawn_blocking(has_key).await {
                 Ok(Ok(true)) => None,
                 Ok(Ok(false)) => {
-                    Some("There is no key yet. Swale asks for it with your first question.".into())
+                    Some(tr!("There is no key yet. Swale asks for it with your first question."))
                 }
                 Ok(Err(error)) => Some(format!("{error:#}")),
                 Err(error) => Some(error.to_string()),
@@ -149,7 +151,7 @@ fn read_choice(file: &str) -> Option<String> {
 fn save_choice(file: &str, choice: &str) -> Result<()> {
     let folder = data_folder()?;
     fs::create_dir_all(&folder)?;
-    fs::write(folder.join(file), choice).context("Could not save the choice for the assistant")
+    fs::write(folder.join(file), choice).context(said!("Could not save the choice for the assistant"))
 }
 
 #[derive(Clone, Debug)]
@@ -195,7 +197,7 @@ pub fn claude() -> Result<Claude, AskError> {
         return Ok(Claude::Program(program));
     }
     let key = secrets::read_item(KEY_NAME).map_err(AskError::Failed)?;
-    let key = key.ok_or_else(|| AskError::NeedsKey("Claude needs an API key.".into()))?;
+    let key = key.ok_or_else(|| AskError::NeedsKey(tr!("Claude needs an API key.")))?;
     let client = Client::new(key.expose()).map_err(|error| AskError::NeedsKey(format!("{error}.")))?;
     Ok(Claude::Key(client))
 }
@@ -250,25 +252,31 @@ pub(crate) async fn ask_as_json<T: DeserializeOwned>(
     match message.stop_reason {
         Some(BetaStopReason::EndTurn) => {}
         Some(BetaStopReason::Refusal) => {
-            return Err(AskError::Failed(anyhow!("Claude declined this request")));
+            return Err(AskError::Failed(anyhow!(said!("Claude declined this request"))));
         }
-        Some(BetaStopReason::MaxTokens) => return Err(AskError::Failed(anyhow!("The answer was too long"))),
-        _ => return Err(AskError::Failed(anyhow!("Claude gave no complete answer. Asking again can help."))),
+        Some(BetaStopReason::MaxTokens) => {
+            return Err(AskError::Failed(anyhow!(said!("The answer was too long"))));
+        }
+        _ => {
+            return Err(AskError::Failed(anyhow!(said!(
+                "Claude gave no complete answer. Asking again can help."
+            ))));
+        }
     }
     serde_json::from_str(&message.text())
-        .context("Claude's answer could not be read. Asking again can help.")
+        .context(said!("Claude's answer could not be read. Asking again can help."))
         .map_err(AskError::Failed)
 }
 
 fn explain_failure(error: CallError) -> AskError {
     match &error {
         CallError::Request(RequestError::MissingCredentials { .. }) => {
-            AskError::NeedsKey("Claude needs an API key.".into())
+            AskError::NeedsKey(tr!("Claude needs an API key."))
         }
         CallError::Api(refused) if refused.kind() == ApiErrorKind::Authentication => {
-            AskError::NeedsKey("Claude did not accept the API key.".into())
+            AskError::NeedsKey(tr!("Claude did not accept the API key."))
         }
-        _ => AskError::Failed(anyhow!(error).context("Claude could not be asked")),
+        _ => AskError::Failed(anyhow!(error).context(said!("Claude could not be asked"))),
     }
 }
 

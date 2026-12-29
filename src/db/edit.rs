@@ -14,7 +14,7 @@ pub const MAX_VALUE_CHARS: usize = 1_000_000;
 
 /// For a connection that broke while it was saving.
 pub const OUTCOME_UNKNOWN: &str =
-    "The connection broke while saving, so the changes may or may not be saved. Reload to see";
+    phrase!("The connection broke while saving, so the changes may or may not be saved. Reload to see");
 
 #[derive(Clone, Debug)]
 pub enum Access {
@@ -85,10 +85,16 @@ pub struct Changed {
 
 /// For a statement that hit another number of rows than the person saw when they approved it.
 pub fn other_row_count(expected: u64, hit: Option<u64>, is_undone: bool) -> String {
-    let hit = hit.map_or("an unknown number of".into(), |count| count.to_string());
-    let outcome =
-        if is_undone { "so it was undone" } else { "and this table has no transactions, so it stays" };
-    format!("This hit {hit} rows instead of {expected}, {outcome}")
+    let hit = hit.map_or_else(|| tr!("an unknown number of"), |count| count.to_string());
+    if is_undone {
+        tr!("This hit %{hit} rows instead of %{expected}, so it was undone", hit, expected)
+    } else {
+        tr!(
+            "This hit %{hit} rows instead of %{expected}, and this table has no transactions, so it stays",
+            hit,
+            expected
+        )
+    }
 }
 
 /// The server cut this value, so it must never be saved or exported.
@@ -99,14 +105,15 @@ pub fn is_cut(value: &str) -> bool {
 /// Fails for a row that cannot be named safely.
 pub fn row_key(table: &Table, row: &Row) -> Result<Vec<String>> {
     if table.key.is_empty() {
-        bail!("{} has no primary key", table.relation.name);
+        bail!(said!("%{relation} has no primary key", relation = table.relation.name));
     }
     let values = table.key.iter().map(|key| {
         let index = table.columns.iter().position(|column| column.name == key.name);
         let value = index.and_then(|index| row.get(index)?.as_deref());
-        let value = value.with_context(|| format!("This row has no value for its key {}", key.name))?;
+        let value =
+            value.with_context(|| said!("This row has no value for its key %{key}", key = key.name))?;
         if is_cut(value) {
-            bail!("The key of this row is too long to edit it here");
+            bail!(said!("The key of this row is too long to edit it here"));
         }
         Ok(value.to_owned())
     });
@@ -278,11 +285,11 @@ async fn apply_all<'a>(
         let applied =
             session.apply(table, change, &statement).await.with_context(|| name_of(table, change))?;
         if applied.affected_rows != 1 {
-            bail!(
-                "{}: the server changed {} rows instead of one, so nothing was saved",
-                name_of(table, change),
-                applied.affected_rows
-            );
+            bail!(said!(
+                "%{change}: the server changed %{affected_rows} rows instead of one, so nothing was saved",
+                change = name_of(table, change),
+                affected_rows = applied.affected_rows
+            ));
         }
         keys[index] = applied.key;
     }
@@ -318,18 +325,21 @@ async fn lock_unchanged_row(session: &mut impl SqlSession, table: &Table, change
     let found = session.rows(&read).await.with_context(|| name.clone())?;
     let now = match found.as_slice() {
         [now] => now,
-        [] => bail!("{name} no longer exists on the server, so nothing was saved"),
-        several => bail!("{name} names {} rows, so nothing was saved", several.len()),
+        [] => bail!(said!("%{name} no longer exists on the server, so nothing was saved", name)),
+        several => {
+            bail!(said!("%{name} names %{count} rows, so nothing was saved", name, count = several.len()))
+        }
     };
     for (index, column) in table.columns.iter().enumerate() {
         let edited_cell = edited.iter().find(|cell| cell.column == index);
         let before = edited_cell.map_or(&row.cells[index], |cell| &cell.original);
         if before != &now[index] {
-            bail!(
-                "{name} was changed on the server meanwhile, so nothing was saved. {} is now {}",
-                column.name,
-                shorten(now[index].as_deref())
-            );
+            bail!(said!(
+                "%{name} was changed on the server meanwhile, so nothing was saved. %{column} is now %{index}",
+                name,
+                column = column.name,
+                index = shorten(now[index].as_deref())
+            ));
         }
     }
     Ok(())
@@ -365,7 +375,7 @@ pub fn whole_value_statement(
 
 /// The value out of the rows that `whole_value_statement` gave.
 pub fn read_whole_value(rows: Vec<Row>) -> Result<Option<String>> {
-    let row = rows.into_iter().next().context("This row no longer exists")?;
+    let row = rows.into_iter().next().context(said!("This row no longer exists"))?;
     let value = row.into_iter().next().flatten();
     refuse_too_long(value.as_deref())?;
     Ok(value)
@@ -373,7 +383,7 @@ pub fn read_whole_value(rows: Vec<Row>) -> Result<Option<String>> {
 
 pub fn refuse_too_long(value: Option<&str>) -> Result<()> {
     if value.is_some_and(|value| value.chars().count() > MAX_VALUE_CHARS) {
-        bail!("This value is longer than a million characters, too long to edit it here");
+        bail!(said!("This value is longer than a million characters, too long to edit it here"));
     }
     Ok(())
 }
@@ -416,7 +426,7 @@ pub fn table_name(dialect: &impl Dialect, table: &Table) -> String {
 /// Always names the whole key, because half of one can match many rows.
 pub fn key_condition(dialect: &impl Dialect, table: &Table, key: &[String]) -> Result<String> {
     if table.key.is_empty() || table.key.len() != key.len() {
-        bail!("{} needs a primary key to change its rows", table.relation.name);
+        bail!(said!("%{relation} needs a primary key to change its rows", relation = table.relation.name));
     }
     let parts = table.key.iter().zip(key).map(|(column, value)| {
         Ok(format!("{} = {}", dialect.identifier(&column.name), dialect.key_literal(column, value)?))
@@ -427,7 +437,7 @@ pub fn key_condition(dialect: &impl Dialect, table: &Table, key: &[String]) -> R
 /// How a message names the row, such as `Row id = 7`.
 pub fn name_of(table: &Table, change: &Change) -> String {
     let row = match change {
-        Change::Insert { .. } => return "New row".into(),
+        Change::Insert { .. } => return tr!("New row"),
         Change::Update { row, .. } | Change::Delete { row } => row,
     };
     let parts = table
@@ -435,7 +445,7 @@ pub fn name_of(table: &Table, change: &Change) -> String {
         .iter()
         .zip(&row.key)
         .map(|(column, value)| format!("{} = {}", column.name, shorten(Some(value))));
-    format!("Row {}", parts.collect::<Vec<_>>().join(", "))
+    tr!("Row %{key}", key = parts.collect::<Vec<_>>().join(", "))
 }
 
 fn shorten(value: Option<&str>) -> String {

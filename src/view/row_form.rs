@@ -37,7 +37,7 @@ pub fn render_row_form(grid: &Entity<TableState<Grid>>, cx: &App) -> impl IntoEl
                 .children(columns.map(|column| render_value(grid, row, column, cx)))
                 .into_any_element()
         }
-        None => message("No row selected", "Its values are shown here.", cx).into_any_element(),
+        None => message(tr!("No row selected"), tr!("Its values are shown here."), cx).into_any_element(),
     };
     div()
         .id("row-form")
@@ -57,7 +57,7 @@ fn render_value(grid: &Entity<TableState<Grid>>, row: usize, column: usize, cx: 
     let info = &rows.columns[column];
     let muted = cx.theme().muted_foreground;
     let stand_in = rows.stand_in(row, column);
-    let text = stand_in.map_or_else(|| rows.text(row, column), str::to_owned);
+    let text = stand_in.clone().unwrap_or_else(|| rows.text(row, column));
     let name = h_flex()
         .gap_1p5()
         .text_xs()

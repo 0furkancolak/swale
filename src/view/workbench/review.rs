@@ -87,7 +87,7 @@ pub fn review_all(
             for statement in &statements {
                 outlooks.push(match began.elapsed() < LOOKING_TIMEOUT {
                     true => server.outlook_of_statement(statement).await,
-                    false => Outlook::lost("There was no time to look at every statement."),
+                    false => Outlook::lost(tr!("There was no time to look at every statement.")),
                 });
             }
             Ok(outlooks)
@@ -134,11 +134,11 @@ fn outlook_of_all(outlooks: &[Outlook]) -> Outlook {
         return Outlook::kept(notes);
     };
     Outlook::CannotBeUndone(Loss {
-        reason: format!(
-            "{} of these {} statements cannot be undone. {}",
-            losses.len(),
-            outlooks.len(),
-            first.reason
+        reason: tr!(
+            "%{count} of these %{all} statements cannot be undone. %{reason}",
+            count = losses.len(),
+            all = outlooks.len(),
+            reason = first.reason
         ),
         lost: losses.iter().flat_map(|loss| loss.lost.clone()).collect(),
         needs_room: losses.iter().any(|loss| loss.needs_room),

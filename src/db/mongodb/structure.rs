@@ -70,16 +70,16 @@ impl MongoDb {
 fn describe_index(index: &Document) -> String {
     let keys = index.get_document("key").into_iter().flatten().map(|(field, order)| match order {
         Bson::String(kind) => format!("{field} {kind}"),
-        order if whole_number(order).is_none() => format!("{field} descending"),
+        order if whole_number(order).is_none() => tr!("%{field} descending", field),
         _ => field.clone(),
     });
     let marks = ["unique", "sparse"].into_iter().filter(|mark| index.get_bool(mark).unwrap_or(false));
     let mut parts: Vec<String> = keys.chain(marks.map(str::to_owned)).collect();
     if let Some(seconds) = index.get("expireAfterSeconds").and_then(whole_number) {
-        parts.push(format!("deletes documents after {seconds} seconds"));
+        parts.push(tr!("deletes documents after %{seconds} seconds", seconds));
     }
     if let Ok(filter) = index.get_document("partialFilterExpression") {
-        parts.push(format!("only where {filter}"));
+        parts.push(tr!("only where %{filter}", filter));
     }
     parts.join(", ")
 }
@@ -89,10 +89,10 @@ fn facts_of(sizes: &Document) -> Vec<Fact> {
         Some(Fact { name, value: quantity(whole_number(sizes.get(field)?)?) })
     };
     let facts = [
-        fact("Documents", "count", Quantity::Count),
-        fact("Size", "size", Quantity::Bytes),
-        fact("Compressed on disk", "storageSize", Quantity::Bytes),
-        fact("Indexes", "totalIndexSize", Quantity::Bytes),
+        fact(tr!("Documents"), "count", Quantity::Count),
+        fact(tr!("Size"), "size", Quantity::Bytes),
+        fact(tr!("Compressed on disk"), "storageSize", Quantity::Bytes),
+        fact(tr!("Indexes"), "totalIndexSize", Quantity::Bytes),
     ];
     facts.into_iter().flatten().collect()
 }
@@ -160,9 +160,9 @@ impl Sample {
             is_nullable: true,
             default: String::new(),
             comment: if field.count == total {
-                format!("in all {total} sampled documents")
+                tr!("in all %{total} sampled documents", total)
             } else {
-                format!("in {} of {total} sampled documents", field.count)
+                tr!("in %{count} of %{total} sampled documents", count = field.count, total)
             },
         });
         columns.collect()

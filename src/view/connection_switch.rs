@@ -54,10 +54,14 @@ impl ConnectionSwitch {
         }
         menu = menu
             .separator()
-            .item(PopupMenuItem::new("Add connection…").icon(IconName::Plus).action(Box::new(NewConnection)))
+            .item(
+                PopupMenuItem::new(tr!("Add connection…"))
+                    .icon(IconName::Plus)
+                    .action(Box::new(NewConnection)),
+            )
             .item(
                 item(
-                    "Edit connection…".into(),
+                    tr!("Edit connection…").into(),
                     |workspace, connection, window, cx| workspace.open_form(Some(connection), window, cx),
                     current,
                 )
@@ -67,7 +71,7 @@ impl ConnectionSwitch {
             menu = menu
                 .item(
                     item(
-                        "Duplicate".into(),
+                        tr!("Duplicate").into(),
                         |workspace, connection, window, cx| {
                             workspace.duplicate_practice(&connection, window, cx)
                         },
@@ -76,13 +80,17 @@ impl ConnectionSwitch {
                     .icon(IconName::Copy),
                 )
                 .item(
-                    item("Start over…".into(), Workspace::confirm_starting_over, current)
+                    item(tr!("Start over…").into(), Workspace::confirm_starting_over, current)
                         .icon(IconName::Undo2),
                 );
         }
         menu.separator().item(
-            item("Close".into(), |workspace, _, window, cx| workspace.show_connections(window, cx), current)
-                .icon(IconName::X),
+            item(
+                tr!("Close").into(),
+                |workspace, _, window, cx| workspace.show_connections(window, cx),
+                current,
+            )
+            .icon(IconName::X),
         )
     }
 }
@@ -114,7 +122,7 @@ impl Render for ConnectionSwitch {
             .w_full()
             .h(px(44.))
             .px_2()
-            .accessibility_label(format!("Connection {}", self.connection.name))
+            .accessibility_label(tr!("Connection %{connection}", connection = self.connection.name))
             .child(row)
             .dropdown_menu(move |menu, _, cx| match switch.upgrade() {
                 Some(switch) => switch.read(cx).build_menu(menu, cx),

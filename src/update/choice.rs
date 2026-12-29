@@ -13,13 +13,6 @@ pub enum Checks {
 }
 
 impl Checks {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::On => "on",
-            Self::Off => "off",
-        }
-    }
-
     pub fn other(self) -> Self {
         match self {
             Self::On => Self::Off,
@@ -33,7 +26,7 @@ pub fn read() -> Checks {
 }
 
 pub fn write(checks: Checks) -> io::Result<()> {
-    write_in(&folder().ok_or_else(|| io::Error::other("your home folder is not known"))?, checks)
+    write_in(&folder().ok_or_else(|| io::Error::other(tr!("your home folder is not known")))?, checks)
 }
 
 fn folder() -> Option<PathBuf> {

@@ -25,9 +25,28 @@ impl Density {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Compact => "Compact",
-            Self::Regular => "Regular",
-            Self::Roomy => "Roomy",
+            Self::Compact => phrase!("Compact"),
+            Self::Regular => phrase!("Regular"),
+            Self::Roomy => phrase!("Roomy"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Appearance {
+    Dark,
+    Light,
+    System,
+}
+
+impl Appearance {
+    pub const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Dark => phrase!("Dark"),
+            Self::Light => phrase!("Light"),
+            Self::System => phrase!("Same as the system"),
         }
     }
 }
@@ -35,6 +54,9 @@ impl Density {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// None is the one of the system.
+    pub language: Option<String>,
+    pub appearance: Appearance,
     pub font_size: u16,
     pub density: Density,
     pub page_rows: usize,
@@ -64,6 +86,9 @@ impl Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            language: None,
+            // As Swale was before there was a choice.
+            appearance: Appearance::Dark,
             font_size: 14,
             density: Density::Regular,
             page_rows: 200,
@@ -119,7 +144,9 @@ pub fn apply(settings: Settings, cx: &mut App) {
     PAGE_ROWS.store(settings.page_rows, Ordering::Relaxed);
     TIME_LIMIT_SECONDS.store(settings.time_limit_seconds, Ordering::Relaxed);
     UNDO_GIGABYTES.store(settings.undo_gigabytes, Ordering::Relaxed);
-    crate::theme::set_font_size(settings.font_size, cx);
+    crate::theme::show(settings.appearance, settings.font_size, cx);
+    crate::language::choose(settings.language.as_deref());
+    crate::view::menus::show(cx);
     cx.set_global(settings);
     cx.refresh_windows();
 }
@@ -130,7 +157,8 @@ pub fn save(settings: &Settings) -> Result<()> {
 
 /// A number that is not offered was typed by hand. It is kept within what the app can stand.
 fn understand(content: &str) -> Result<Settings> {
-    let mut settings: Settings = serde_json::from_str(content).context("The settings could not be read")?;
+    let mut settings: Settings =
+        serde_json::from_str(content).context(said!("The settings could not be read"))?;
     settings.font_size = settings.font_size.clamp(10, 24);
     settings.page_rows = settings.page_rows.clamp(10, 1_000);
     settings.tab_width = settings.tab_width.clamp(1, 8);

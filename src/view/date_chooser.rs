@@ -112,7 +112,8 @@ impl DateChooser {
     ) -> Self {
         let calendar = cx.new(|cx| CalendarState::new(window, cx));
         let start_of_day = shape.start_of_day.unwrap_or_default();
-        let time = cx.new(|cx| InputState::new(window, cx).placeholder("Time").default_value(start_of_day));
+        let time =
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Time")).default_value(start_of_day));
         let focus = cx.focus_handle();
         let subscriptions = [
             cx.subscribe(&calendar, |_, _, event, cx| {
@@ -190,7 +191,7 @@ impl Render for DateChooser {
         let time = self.has_time().then(|| {
             Input::new(&self.time)
                 .id("date-time")
-                .aria_label("Time")
+                .aria_label(tr!("Time"))
                 .small()
                 .w(px(150.))
                 .text_xs()

@@ -79,10 +79,10 @@ pub fn now() -> u64 {
 pub fn age(time: u64, now: u64) -> String {
     let seconds = now.saturating_sub(time);
     match seconds {
-        0..60 => "now".into(),
-        60..3_600 => format!("{} min ago", seconds / 60),
-        3_600..86_400 => format!("{} h ago", seconds / 3_600),
-        _ => format!("{} d ago", seconds / 86_400),
+        0..60 => tr!("now"),
+        60..3_600 => tr!("%{seconds} min ago", seconds = seconds / 60),
+        3_600..86_400 => tr!("%{hours} h ago", hours = seconds / 3_600),
+        _ => tr!("%{days} d ago", days = seconds / 86_400),
     }
 }
 

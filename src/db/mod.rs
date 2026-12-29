@@ -350,7 +350,9 @@ macro_rules! on_changing_session {
                 let mut $session = engine.changing_session().await?;
                 $call
             }
-            _ => bail!("Swale cannot undo changes in {} yet", $server.engine().label()),
+            _ => {
+                bail!(said!("Swale cannot undo changes in %{engine} yet", engine = $server.engine().label()))
+            }
         }
     };
 }
@@ -472,7 +474,7 @@ impl Server {
             Self::Postgres(engine) => engine.run_bound(statement, values, max_rows).await,
             Self::MySql(engine) => engine.run_bound(statement, values, max_rows).await,
             Self::Sqlite(engine) => engine.run_bound(statement, values, max_rows).await,
-            _ => bail!("{} takes no parameters here", self.engine().label()),
+            _ => bail!(said!("%{engine} takes no parameters here", engine = self.engine().label())),
         }
     }
 
@@ -487,11 +489,14 @@ impl Server {
             Self::Redis(engine) => engine.access(table).await,
             Self::Qdrant(engine) => engine.access(table).await,
             Self::MongoDb(engine) => engine.access(table),
-            Self::ClickHouse(_) => Ok(Access::ReadOnly(
-                "ClickHouse keys do not have to be unique, so nothing names a single row.".into(),
-            )),
+            Self::ClickHouse(_) => Ok(Access::ReadOnly(tr!(
+                "ClickHouse keys do not have to be unique, so nothing names a single row."
+            ))),
             #[allow(unreachable_patterns, reason = "for engines that cannot change rows yet")]
-            _ => Ok(Access::ReadOnly(format!("Swale cannot change {} rows yet.", self.engine().label()))),
+            _ => Ok(Access::ReadOnly(tr!(
+                "Swale cannot change %{engine} rows yet.",
+                engine = self.engine().label()
+            ))),
         }
     }
 
@@ -504,7 +509,7 @@ impl Server {
             Self::Redis(engine) => engine.whole_value(table, key, column).await,
             Self::Qdrant(engine) => engine.whole_value(table, key, column).await,
             Self::MongoDb(engine) => engine.whole_value(table, key, column).await,
-            _ => bail!("Swale cannot change {} rows", self.engine().label()),
+            _ => bail!(said!("Swale cannot change %{engine} rows", engine = self.engine().label())),
         }
     }
 
@@ -514,7 +519,7 @@ impl Server {
             Self::MongoDb(engine) => engine.document_tree(table, key).await,
             Self::Elasticsearch(engine) => engine.document_tree(table, key).await,
             Self::Qdrant(engine) => engine.point_tree(table, key).await,
-            _ => bail!("{} holds no documents", self.engine().label()),
+            _ => bail!(said!("%{engine} holds no documents", engine = self.engine().label())),
         }
     }
 
@@ -525,14 +530,18 @@ impl Server {
         key: &[String],
         vector: &Column,
     ) -> Result<QueryResult> {
-        let Self::Qdrant(engine) = self else { bail!("{} holds no points", self.engine().label()) };
-        let id = key.first().context("This point has no id")?;
+        let Self::Qdrant(engine) = self else {
+            bail!(said!("%{engine} holds no points", engine = self.engine().label()))
+        };
+        let id = key.first().context(said!("This point has no id"))?;
         similar::nearest_points(engine, table, id, vector, crate::settings::page_rows()).await
     }
 
     /// What a key holds. `start` comes from the page before.
     pub async fn key_content(&self, key: &str, kind: &str, start: Option<&str>) -> Result<KeyContent> {
-        let Self::Redis(engine) = self else { bail!("{} holds no keys", self.engine().label()) };
+        let Self::Redis(engine) = self else {
+            bail!(said!("%{engine} holds no keys", engine = self.engine().label()))
+        };
         engine.key_content(key, kind, start).await
     }
 
@@ -545,7 +554,7 @@ impl Server {
             Self::Redis(_) => redis::statements(table, changes),
             Self::Qdrant(_) => qdrant::statements(table, changes),
             Self::MongoDb(_) => mongodb::statements(table, changes),
-            _ => bail!("Swale cannot change {} rows", self.engine().label()),
+            _ => bail!(said!("Swale cannot change %{engine} rows", engine = self.engine().label())),
         }
     }
 
@@ -586,7 +595,7 @@ impl Server {
             Self::Redis(engine) => engine.save(table, changes).await,
             Self::Qdrant(engine) => engine.save(table, changes).await,
             Self::MongoDb(engine) => engine.save(table, changes).await,
-            _ => bail!("Swale cannot change {} rows", self.engine().label()),
+            _ => bail!(said!("Swale cannot change %{engine} rows", engine = self.engine().label())),
         }
     }
 
@@ -599,7 +608,7 @@ impl Server {
                 self.run_and_keep(statement, approved.rows(), approved.keeping()?).await
             }
             [statement] => self.run_approved(statement, approved.rows(), max_rows).await,
-            _ => Err(anyhow!("One text at a time can be run here")),
+            _ => Err(anyhow!(said!("One text at a time can be run here"))),
         };
         approved.finish(&changed, changed.as_ref().ok().and_then(|changed| changed.affected_rows));
         changed
@@ -671,7 +680,7 @@ impl Server {
         const LOOK_AT_MOST: Duration = Duration::from_secs(15);
         match tokio::time::timeout(LOOK_AT_MOST, self.look(wanted)).await {
             Ok(looked) => looked.unwrap_or_else(undo::why_not),
-            Err(_) => Outlook::lost("The server did not say in time what has to be kept."),
+            Err(_) => Outlook::lost(tr!("The server did not say in time what has to be kept.")),
         }
     }
 
@@ -726,7 +735,7 @@ impl Server {
     ) -> Result<u64> {
         let place = approved.place();
         let is_same_place = way.connection_id == place.connection.id && way.database == place.database;
-        ensure!(is_same_place, "This change was made in another database, so nothing was undone");
+        ensure!(is_same_place, said!("This change was made in another database, so nothing was undone"));
         let store = undo::Store::open_default()?;
         let keeping = approved.keeping()?;
         let tools = if way.needs_tools() { Some(undo::dropped::Tools::of(self).await?) } else { None };
@@ -763,7 +772,7 @@ impl Server {
             Self::Elasticsearch(engine) => engine.run_and_change(statement, max_rows).await,
             Self::Sqlite(engine) => engine.run_and_change(statement, expected_rows, max_rows).await,
             #[allow(unreachable_patterns, reason = "for engines that only read")]
-            _ => bail!("Swale cannot change data in {} yet", self.engine().label()),
+            _ => bail!(said!("Swale cannot change data in %{engine} yet", engine = self.engine().label())),
         }
     }
 

@@ -73,7 +73,7 @@ impl<Input: BufRead> CsvReader<Input> {
                 byte => field.push(byte),
             }
             if record_bytes > MAX_RECORD_BYTES {
-                bail!("Line {first_line} is too long");
+                bail!(said!("Line %{first_line} is too long", first_line));
             }
         }
     }
@@ -88,10 +88,16 @@ impl<Input: BufRead> CsvReader<Input> {
                 }
                 Some(b'"') => return Ok(()),
                 Some(byte) => field.push(byte),
-                None => bail!("The quote opened in the record at line {first_line} is never closed"),
+                None => bail!(said!(
+                    "The quote opened in the record at line %{first_line} is never closed",
+                    first_line
+                )),
             }
             if field.len() > MAX_RECORD_BYTES {
-                bail!("The record at line {first_line} is too long. A quote may be missing there");
+                bail!(said!(
+                    "The record at line %{first_line} is too long. A quote may be missing there",
+                    first_line
+                ));
             }
         }
     }
@@ -122,7 +128,9 @@ fn finish_field(field: &mut Vec<u8>, was_quoted: bool, line: u64) -> Result<Opti
     }
     match String::from_utf8(std::mem::take(field)) {
         Ok(text) => Ok(Some(text)),
-        Err(_) => bail!("Line {line} is not UTF-8. Save the file as UTF-8 and try again"),
+        Err(_) => {
+            bail!(said!("Line %{line} is not UTF-8. Save the file as UTF-8 and try again", line))
+        }
     }
 }
 

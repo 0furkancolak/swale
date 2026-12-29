@@ -59,8 +59,8 @@ impl SavedEntry {
         let credentials = Credentials { password: self.password.map(Secret::new), options };
         // It names the item in the keychain, so a file must not be able to name another one, such as the Claude key.
         let is_own_id = |id: &str| id.len() >= 12 && id.chars().all(|digit| digit.is_ascii_hexdigit());
-        ensure!(is_own_id(&self.connection.id), "A connection in it is damaged");
-        ensure!(!secrets::is_in_url(&self.connection.url), "A URL in it contains a password");
+        ensure!(is_own_id(&self.connection.id), said!("A connection in it is damaged"));
+        ensure!(!secrets::is_in_url(&self.connection.url), said!("A URL in it contains a password"));
         // What was allowed on one computer is not allowed on another.
         let connection = Connection {
             client_access: ClientAccess::Nothing,
@@ -83,15 +83,15 @@ pub fn entry_to_text(entry: &Entry) -> Result<Secret> {
 pub fn entry_from_text(text: &str) -> Result<Entry> {
     // The parser's error could repeat a part of it.
     let saved: SavedEntry =
-        serde_json::from_str(text).map_err(|_| anyhow::anyhow!("The saved connection is damaged"))?;
+        serde_json::from_str(text).map_err(|_| anyhow::anyhow!(said!("The saved connection is damaged")))?;
     saved.into_entry()
 }
 
 /// Reads the secrets of each connection. Blocks while the keychain asks the person.
 pub fn collect(connections: &[Connection]) -> Result<Vec<Entry>> {
     let entry = |connection: &Connection| {
-        let credentials =
-            secrets::load(connection).with_context(|| format!("{} was not read", connection.name))?;
+        let credentials = secrets::load(connection)
+            .with_context(|| said!("%{connection} was not read", connection = connection.name))?;
         Ok(Entry { connection: connection.clone(), credentials })
     };
     connections.iter().map(entry).collect()
@@ -100,7 +100,7 @@ pub fn collect(connections: &[Connection]) -> Result<Vec<Entry>> {
 pub fn encrypt(entries: &[Entry], passphrase: &Secret) -> Result<Vec<u8>> {
     ensure!(
         passphrase.expose().chars().count() >= MIN_PASSPHRASE_CHARS,
-        "The passphrase needs at least {MIN_PASSPHRASE_CHARS} characters"
+        said!("The passphrase needs at least %{shortest} characters", shortest = MIN_PASSPHRASE_CHARS)
     );
     let content = Content { version: VERSION, entries: entries.iter().map(SavedEntry::of).collect() };
     let text = Zeroizing::new(serde_json::to_vec(&content)?);
@@ -109,7 +109,7 @@ pub fn encrypt(entries: &[Entry], passphrase: &Secret) -> Result<Vec<u8>> {
     }
     let mut recipient = scrypt::Recipient::new(SecretString::from(passphrase.expose().to_owned()));
     recipient.set_work_factor(WORK_FACTOR);
-    age::encrypt(&recipient, &text).context("Could not encrypt the connections")
+    age::encrypt(&recipient, &text).context(said!("Could not encrypt the connections"))
 }
 
 /// Fails for a wrong passphrase and for a file that was changed, before anything in it is used.
@@ -118,26 +118,26 @@ pub fn decrypt(file: &[u8], passphrase: &Secret) -> Result<Vec<Entry>> {
     identity.set_max_work_factor(MAX_WORK_FACTOR);
     let text = age::decrypt(&identity, file).map(Zeroizing::new).map_err(|error| match error {
         age::DecryptError::InvalidHeader | age::DecryptError::UnknownFormat => {
-            anyhow::anyhow!("This is not a backup of Swale")
+            anyhow::anyhow!(said!("This is not a backup of Swale"))
         }
-        _ => anyhow::anyhow!("The passphrase is wrong, or the file was changed"),
+        _ => anyhow::anyhow!(said!("The passphrase is wrong, or the file was changed")),
     })?;
-    let content: Content =
-        serde_json::from_slice(&text).map_err(|_| anyhow::anyhow!("The content of the backup is damaged"))?;
-    ensure!(content.version == VERSION, "This backup was made by a newer version of Swale");
+    let content: Content = serde_json::from_slice(&text)
+        .map_err(|_| anyhow::anyhow!(said!("The content of the backup is damaged")))?;
+    ensure!(content.version == VERSION, said!("This backup was made by a newer version of Swale"));
     content.entries.into_iter().map(SavedEntry::into_entry).collect()
 }
 
 pub fn read_file(path: &Path) -> Result<Vec<u8>> {
-    let could_not_read = || format!("Could not read {}", path.display());
+    let could_not_read = || tr!("Could not read %{path}", path = path.display());
     let size = fs::metadata(path).with_context(could_not_read)?.len();
-    ensure!(size <= MAX_FILE_BYTES, "This is not a backup of Swale");
+    ensure!(size <= MAX_FILE_BYTES, said!("This is not a backup of Swale"));
     fs::read(path).with_context(could_not_read)
 }
 
 /// The person chose the place, so the folder stays as it is. The save panel has asked about a file that is there.
 pub fn write_file(path: &Path, content: &[u8]) -> Result<()> {
-    let could_not_save = || format!("Could not save {}", path.display());
+    let could_not_save = || tr!("Could not save %{path}", path = path.display());
     let mut new_name = path.file_name().with_context(could_not_save)?.to_owned();
     new_name.push(".new");
     let new_file = path.with_file_name(new_name);
@@ -172,7 +172,7 @@ pub fn effect_of(entry: &Entry, saved: &[Connection]) -> Effect {
 pub fn take_over(chosen: Vec<Entry>) -> Result<Vec<Connection>> {
     let take = |entry: Entry| {
         secrets::save(&entry.connection, &entry.credentials)
-            .with_context(|| format!("{} was not saved", entry.connection.name))?;
+            .with_context(|| said!("%{connection} was not saved", connection = entry.connection.name))?;
         Ok(entry.connection)
     };
     chosen.into_iter().map(take).collect()

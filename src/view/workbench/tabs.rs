@@ -54,7 +54,7 @@ impl Workbench {
             .ghost()
             .small()
             .icon(IconName::Plus)
-            .tooltip_with_action("New query", &NewQuery, None)
+            .tooltip_with_action(tr!("New query"), &NewQuery, None)
             .on_click(cx.listener(|workbench, _, window, cx| {
                 workbench.new_query(&workbench.current_database().to_owned(), window, cx);
             }));
@@ -62,8 +62,8 @@ impl Workbench {
             .ghost()
             .small()
             .icon(Icon::empty().path(ASK))
-            .label("Ask")
-            .tooltip_with_action("Ask AI", &AskAssistant, None)
+            .label(tr!("Ask"))
+            .tooltip_with_action(tr!("Ask AI"), &AskAssistant, None)
             .on_click(cx.listener(|workbench, _, window, cx| workbench.focus_assistant(window, cx)));
         h_flex().size_full().min_w_0().gap_0p5().child(list).child(new_query).child(div().flex_1()).child(ask)
     }
@@ -81,7 +81,7 @@ impl Workbench {
             .ghost()
             .xsmall()
             .icon(IconName::X)
-            .accessibility_label(format!("Close {title}"))
+            .accessibility_label(tr!("Close %{title}", title))
             .on_click(cx.listener(move |workbench, _, window, cx| {
                 cx.stop_propagation();
                 if let Some(index) = workbench.tabs.iter().position(|tab| tab.id == id) {
@@ -131,7 +131,7 @@ impl Workbench {
         let workbench = cx.entity().downgrade();
         let head = head.context_menu(move |menu, _, _| {
             let one = workbench.clone();
-            let close_one = PopupMenuItem::new("Close").on_click(move |_, window, cx| {
+            let close_one = PopupMenuItem::new(tr!("Close")).on_click(move |_, window, cx| {
                 _ = one.update(cx, |workbench, cx| workbench.close(index, window, cx));
             });
             let close = |label, is_kept: fn(usize, usize) -> bool| {
@@ -143,8 +143,8 @@ impl Workbench {
                 })
             };
             menu.item(close_one)
-                .item(close("Close others", |other, clicked| other == clicked))
-                .item(close("Close to the right", |other, clicked| other <= clicked))
+                .item(close(tr!("Close others"), |other, clicked| other == clicked))
+                .item(close(tr!("Close to the right"), |other, clicked| other <= clicked))
         });
         head.into_any_element()
     }

@@ -24,7 +24,7 @@ pub struct Problem {
 
 impl fmt::Display for Problem {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "Line {}: {}", self.line, self.message)
+        formatter.write_str(&tr!("Line %{line}: %{message}", line = self.line, message = self.message))
     }
 }
 

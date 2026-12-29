@@ -18,10 +18,10 @@ use crate::{
         changes::create_all,
         drawing::Drawing,
         model::Design,
-        picture::{frame, svg},
+        picture::{self, frame, svg},
         sql::Dialect,
     },
-    runtime,
+    runtime, theme,
 };
 
 /// Each takes 4 bytes, twice while the file is made, so a picture needs at most 128 MB.
@@ -68,11 +68,11 @@ struct File {
 impl Exported {
     fn file(&self, format: Format, renderer: &SvgRenderer) -> Result<File> {
         let bytes = match format {
-            Format::Svg => svg(&self.drawing).into_bytes(),
+            Format::Svg => svg(&self.drawing, colors()).into_bytes(),
             Format::Png => return png(&self.drawing, renderer),
             Format::Dbml => self.text.clone().into_bytes(),
             Format::Sql => {
-                let dialect = self.dialect.context("Swale cannot write tables for this engine")?;
+                let dialect = self.dialect.context(said!("Swale cannot write tables for this engine"))?;
                 script(&create_all(&self.design, dialect)?).into_bytes()
             }
         };
@@ -85,6 +85,11 @@ pub fn script(statements: &[String]) -> String {
     statements.iter().map(|statement| format!("{statement};\n")).collect::<Vec<_>>().join("\n")
 }
 
+/// The picture looks like the window.
+fn colors() -> &'static picture::Colors {
+    if theme::is_light() { &picture::LIGHT } else { &picture::DARK }
+}
+
 /// How much smaller a picture of this size has to be. 1 when it fits.
 fn scale_to_fit(width: f32, height: f32) -> f32 {
     let pixels = width * height * RENDERER_SCALE * RENDERER_SCALE;
@@ -92,19 +97,23 @@ fn scale_to_fit(width: f32, height: f32) -> f32 {
 }
 
 fn png(drawing: &Drawing, renderer: &SvgRenderer) -> Result<File> {
-    let size = frame(drawing).context("There is no table to draw")?.size;
+    let size = frame(drawing).context(said!("There is no table to draw"))?.size;
     let scale = scale_to_fit(size.width, size.height);
     let notice = (scale < 1.).then(|| {
         let percent = (scale * 100.).round();
-        format!("The diagram is large, so the PNG has {percent}% of its size. An SVG keeps every detail.")
+        tr!(
+            "The diagram is large, so the PNG has %{percent}% of its size. An SVG keeps every detail.",
+            percent
+        )
     });
-    let picture = renderer.render_single_frame(svg(drawing).as_bytes(), scale)?;
+    let picture = renderer.render_single_frame(svg(drawing, colors()).as_bytes(), scale)?;
     let size = picture.size(0);
-    let mut pixels = picture.as_bytes(0).context("The picture is empty")?.to_vec();
+    let mut pixels = picture.as_bytes(0).context(said!("The picture is empty"))?.to_vec();
     // The window wants blue first, a file wants red first.
     pixels.as_chunks_mut::<4>().0.iter_mut().for_each(|[blue, _, red, _]| std::mem::swap(blue, red));
     let (width, height) = (u32::try_from(size.width.0)?, u32::try_from(size.height.0)?);
-    let picture = image::RgbaImage::from_raw(width, height, pixels).context("The picture is incomplete")?;
+    let picture =
+        image::RgbaImage::from_raw(width, height, pixels).context(said!("The picture is incomplete"))?;
     let mut file = Cursor::new(Vec::new());
     picture.write_to(&mut file, image::ImageFormat::Png)?;
     Ok(File { bytes: file.into_inner(), notice })
@@ -147,15 +156,16 @@ pub fn export(exported: Exported, format: Format, window: &mut Window, cx: &mut 
 }
 
 fn write(file: &Path, bytes: &[u8]) -> Result<()> {
-    ensure!(!bytes.is_empty(), "There is nothing to write");
-    std::fs::write(file, bytes).map_err(|error| anyhow!("Could not write {}: {error}", file.display()))
+    ensure!(!bytes.is_empty(), said!("There is nothing to write"));
+    std::fs::write(file, bytes)
+        .map_err(|error| anyhow!(said!("Could not write %{file}: %{error}", file = file.display(), error)))
 }
 
 pub fn export_menu<T: 'static>(
     view: WeakEntity<T>,
     action: fn(&mut T, Format, &mut Window, &mut Context<T>),
 ) -> impl IntoElement {
-    let button = Button::new("export").ghost().small().label("Export").dropdown_caret(true);
+    let button = Button::new("export").ghost().small().label(tr!("Export")).dropdown_caret(true);
     button.dropdown_menu(move |menu, _, _| {
         Format::ALL.into_iter().fold(menu, |menu, format| {
             let view = view.clone();

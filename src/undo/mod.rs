@@ -66,16 +66,20 @@ pub fn why_no_records(engine: Engine) -> String {
     let engine_name = engine.label();
     match engine {
         Engine::Postgres | Engine::MySql | Engine::Sqlite => {
-            "Swale cannot undo this kind of change yet.".to_owned()
+            tr!("Swale cannot undo this kind of change yet.")
         }
-        Engine::SqlServer => format!("Swale cannot undo changes in {engine_name}."),
+        Engine::SqlServer => tr!("Swale cannot undo changes in %{engine_name}.", engine_name),
         Engine::ClickHouse => {
-            format!("{engine_name} has no key that names a single row, so its old state cannot be put back.")
+            tr!(
+                "%{engine_name} has no key that names a single row, so its old state cannot be put back.",
+                engine_name
+            )
         }
         Engine::Redis | Engine::Qdrant | Engine::MongoDb | Engine::Cassandra | Engine::Elasticsearch => {
-            format!(
-                "{engine_name} cannot hold the data still while Swale saves its old state, so the old state would not be \
-             certain."
+            tr!(
+                "%{engine_name} cannot hold the data still while Swale saves its old state, so the old state would not be \
+             certain.",
+                engine_name
             )
         }
     }
@@ -93,7 +97,9 @@ impl CannotBeKept {
 
 impl fmt::Display for CannotBeKept {
     fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
-        write!(formatter, "Nothing was changed, because it could not be undone later. {}", self.0.reason)
+        let reason = &self.0.reason;
+        formatter
+            .write_str(&tr!("Nothing was changed, because it could not be undone later. %{reason}", reason))
     }
 }
 
@@ -157,6 +163,9 @@ pub fn loss_of(error: &anyhow::Error) -> Option<Loss> {
 pub fn why_not(error: anyhow::Error) -> Outlook {
     match error.downcast::<CannotBeKept>() {
         Ok(CannotBeKept(loss)) => Outlook::CannotBeUndone(loss),
-        Err(error) => Outlook::lost(format!("Swale could not look at the old state: {error:#}.")),
+        Err(error) => Outlook::lost(tr!(
+            "Swale could not look at the old state: %{error}.",
+            error = format!("{error:#}")
+        )),
     }
 }

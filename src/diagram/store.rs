@@ -63,7 +63,7 @@ fn designs_folder() -> Result<PathBuf> {
 fn list_in(folder: &Path) -> Result<Vec<SavedDesign>> {
     let entries = match fs::read_dir(folder) {
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-        entries => entries.with_context(|| format!("Could not read {}", folder.display()))?,
+        entries => entries.with_context(|| said!("Could not read %{folder}", folder = folder.display()))?,
     };
     let mut designs = Vec::new();
     for entry in entries {
@@ -89,13 +89,13 @@ fn create_in(folder: &Path, wanted_name: &str, text: &str) -> Result<SavedDesign
         match created {
             Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
             created => {
-                let could_not = || format!("Could not write {}", file.display());
+                let could_not = || tr!("Could not write %{file}", file = file.display());
                 created.and_then(|mut created| created.write_all(text.as_bytes())).with_context(could_not)?;
                 return Ok(SavedDesign { file });
             }
         }
     }
-    bail!("There is no free name for {wanted_name}")
+    bail!(said!("There is no free name for %{wanted_name}", wanted_name))
 }
 
 /// Without what a file name cannot hold, or what would lead out of the folder.
@@ -115,7 +115,8 @@ impl SavedDesign {
     }
 
     pub fn read(&self) -> Result<String> {
-        fs::read_to_string(&self.file).with_context(|| format!("Could not read {}", self.file.display()))
+        fs::read_to_string(&self.file)
+            .with_context(|| said!("Could not read %{file}", file = self.file.display()))
     }
 
     pub fn save(&self, text: &str) -> Result<()> {
@@ -129,10 +130,11 @@ impl SavedDesign {
             return Ok(());
         }
         if new_file.exists() {
-            bail!("There is already a design called {}", file_name(name));
+            bail!(said!("There is already a design called %{file_name}", file_name = file_name(name)));
         }
         let old_places = places_file(&self.places_name())?;
-        fs::rename(&self.file, &new_file).with_context(|| format!("Could not rename {}", self.name()))?;
+        fs::rename(&self.file, &new_file)
+            .with_context(|| said!("Could not rename %{name}", name = self.name()))?;
         self.file = new_file;
         // Without them the tables are only placed anew.
         _ = fs::rename(old_places, places_file(&self.places_name())?);
@@ -177,7 +179,7 @@ fn places_file(name: &str) -> Result<PathBuf> {
 
 /// A crash halfway keeps what was there.
 fn write_and_swap(file: &Path, content: &[u8]) -> Result<()> {
-    let could_not = || format!("Could not write {}", file.display());
+    let could_not = || tr!("Could not write %{file}", file = file.display());
     make_private_folder(file.parent().with_context(could_not)?)?;
     let new_file = file.with_added_extension("new");
     let opened = platform::private_file().write(true).create(true).truncate(true).open(&new_file);

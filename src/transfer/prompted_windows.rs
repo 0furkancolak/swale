@@ -18,5 +18,5 @@ pub enum Pipe<'a> {
 }
 
 pub fn run(_: &OsStr, _: &[String], _: Option<&str>, _: Pipe<'_>, _: impl FnMut() -> bool) -> Result<()> {
-    bail!(NOT_ON_WINDOWS)
+    bail!(said!(NOT_ON_WINDOWS))
 }

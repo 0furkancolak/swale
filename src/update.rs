@@ -85,7 +85,7 @@ pub fn find_newer() -> io::Result<Option<Version>> {
     let arguments = ["--head", "--output", nowhere, "--write-out", "%{redirect_url}", &latest];
     let output = curl(LOOKUP_SECONDS).args(arguments).output()?;
     let address = String::from_utf8_lossy(&succeeded(output)?).into_owned();
-    let newest = version_of(&address).ok_or_else(|| io::Error::other("GitHub gave no version"))?;
+    let newest = version_of(&address).ok_or_else(|| io::Error::other(tr!("GitHub gave no version")))?;
     Ok((Some(newest) > Version::current()).then_some(newest))
 }
 

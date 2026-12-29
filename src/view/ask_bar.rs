@@ -61,9 +61,10 @@ impl EventEmitter<Written> for AskBar {}
 
 impl AskBar {
     pub fn new(server: Arc<Server>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let request =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Ask AI to write, explain or fix a query"));
-        let key = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("Claude API key"));
+        let request = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(tr!("Ask AI to write, explain or fix a query"))
+        });
+        let key = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(tr!("Claude API key")));
         let subscriptions = [
             cx.subscribe(&request, |_, request, event, cx| {
                 let text = request.read(cx).value().trim().to_owned();
@@ -222,11 +223,13 @@ impl AskBar {
                 let save = Button::new("save-key")
                     .primary()
                     .small()
-                    .label("Save key")
+                    .label(tr!("Save key"))
                     .on_click(cx.listener(|bar, _, window, cx| bar.save_key(window, cx)));
-                let field = Input::new(&self.key).id("claude-key").aria_label("Claude API key").small();
-                let note = format!(
-                    "{reason} It is kept in the {SECRET_STORE}, and Anthropic bills its use. Claude sees table and column names, the query and its error, never rows."
+                let field = Input::new(&self.key).id("claude-key").aria_label(tr!("Claude API key")).small();
+                let note = tr!(
+                    "%{reason} It is kept in the %{store}, and Anthropic bills its use. Claude sees table and column names, the query and its error, never rows.",
+                    reason,
+                    store = tr!(SECRET_STORE)
                 );
                 let form = v_flex()
                     .gap_2()
@@ -258,7 +261,7 @@ impl Render for AskBar {
         };
         let request = Input::new(&self.request)
             .id("ask-claude")
-            .aria_label("Ask AI")
+            .aria_label(tr!("Ask AI"))
             .appearance(false)
             .px_0()
             .disabled(is_asking);
@@ -266,7 +269,7 @@ impl Render for AskBar {
             Button::new("stop-asking")
                 .ghost()
                 .small()
-                .label("Stop")
+                .label(tr!("Stop"))
                 .on_click(cx.listener(|bar, _, _, cx| bar.stop(cx)))
         });
         let answer = self

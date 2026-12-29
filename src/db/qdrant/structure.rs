@@ -23,7 +23,7 @@ impl Qdrant {
             let points = index["points"].as_u64().unwrap_or_default();
             IndexDetails {
                 name: field.clone(),
-                definition: format!("{kind}, {points} points"),
+                definition: tr!("%{kind}, %{points} points", kind, points),
                 bytes: None,
                 uses: None,
             }
@@ -36,26 +36,26 @@ fn facts_of(details: &Value) -> Vec<Fact> {
     let mut facts = Vec::new();
     let vectors = &details["config"]["params"]["vectors"];
     if vectors["size"].is_number() {
-        facts.push(Fact { name: "Vector", value: Quantity::Text(describe_vector(vectors)) });
+        facts.push(Fact { name: tr!("Vector"), value: Quantity::Text(describe_vector(vectors)) });
     } else {
         for (name, vector) in vectors.as_object().into_iter().flatten() {
             let text = format!("{name}: {}", describe_vector(vector));
-            facts.push(Fact { name: "Vector", value: Quantity::Text(text) });
+            facts.push(Fact { name: tr!("Vector"), value: Quantity::Text(text) });
         }
     }
     // Green, yellow and red are the server's words for these.
     let state = match details["status"].as_str() {
-        Some("green") => "Up to date",
-        Some("yellow") => "Being built",
-        Some("grey") => "Waiting for the next change",
-        Some("red") => "Failed, see the log of the server",
-        _ => "Unknown",
+        Some("green") => tr!("Up to date"),
+        Some("yellow") => tr!("Being built"),
+        Some("grey") => tr!("Waiting for the next change"),
+        Some("red") => tr!("Failed, see the log of the server"),
+        _ => tr!("Unknown"),
     };
-    facts.push(Fact { name: "Index", value: Quantity::Text(state.to_owned()) });
+    facts.push(Fact { name: tr!("Index"), value: Quantity::Text(state.to_owned()) });
     let counts = [
-        ("Points", "points_count"),
-        ("Indexed vectors", "indexed_vectors_count"),
-        ("Segments", "segments_count"),
+        (tr!("Points"), "points_count"),
+        (tr!("Indexed vectors"), "indexed_vectors_count"),
+        (tr!("Segments"), "segments_count"),
     ];
     let counts = counts
         .into_iter()
@@ -66,8 +66,8 @@ fn facts_of(details: &Value) -> Vec<Fact> {
 
 /// Such as "1536 numbers, compared by Cosine".
 fn describe_vector(vector: &Value) -> String {
-    let distance = vector["distance"].as_str().unwrap_or("an unknown distance");
-    format!("{} numbers, compared by {distance}", vector["size"])
+    let distance = vector["distance"].as_str().map_or_else(|| tr!("an unknown distance"), str::to_owned);
+    tr!("%{vector} numbers, compared by %{distance}", vector = vector["size"], distance)
 }
 
 #[cfg(test)]

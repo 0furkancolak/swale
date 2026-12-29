@@ -46,10 +46,10 @@ fn read_pools(pools: &QueryResult, databases: &QueryResult) -> Result<Vec<Pool>>
 fn summarize(pools: &[Pool]) -> Vec<Figure> {
     let total = |count: fn(&Pool) -> u64| pools.iter().map(count).sum::<u64>();
     vec![
-        Figure::new("Pool clients", total(|pool| pool.active_clients)),
-        Figure::unwanted("Clients waiting", total(|pool| pool.waiting_clients)),
-        Figure::new("Servers in use", total(|pool| pool.active_servers)),
-        Figure::new("Servers idle", total(|pool| pool.idle_servers)),
+        Figure::new(tr!("Pool clients"), total(|pool| pool.active_clients)),
+        Figure::unwanted(tr!("Clients waiting"), total(|pool| pool.waiting_clients)),
+        Figure::new(tr!("Servers in use"), total(|pool| pool.active_servers)),
+        Figure::new(tr!("Servers idle"), total(|pool| pool.idle_servers)),
     ]
 }
 
@@ -64,7 +64,7 @@ fn read_speed(statistics: &QueryResult) -> Result<[Figure; 2]> {
     }
     let average = busy_microseconds.checked_div(queries_per_second).unwrap_or(0) as f64 / 1_000.;
     Ok([
-        Figure::new("Queries per second", queries_per_second),
-        Figure::new("Average query", format!("{average:.1} ms")),
+        Figure::new(tr!("Queries per second"), queries_per_second),
+        Figure::new(tr!("Average query"), tr!("%{average} ms", average = format!("{average:.1}"))),
     ])
 }

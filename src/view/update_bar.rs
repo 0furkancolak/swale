@@ -11,8 +11,8 @@ use crate::update::{self, Version, Way};
 
 actions!(updates, [LookForUpdate, ChangeUpdateChecks]);
 
-pub const LOOK_LABEL: &str = "Check for updates";
-pub const CHECKS_LABEL: &str = "Turn automatic update checks on or off";
+pub const LOOK_LABEL: &str = phrase!("Check for updates");
+pub const CHECKS_LABEL: &str = phrase!("Turn automatic update checks on or off");
 
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -107,11 +107,11 @@ impl UpdateBar {
             let _ = bar.update(cx, |bar, cx| match (found, asked) {
                 (Ok(Some(version)), _) => bar.show(Step::Found(version), cx),
                 (Ok(None), Asked::ByUser) => {
-                    let text = concat!("You have the newest version, ", env!("CARGO_PKG_VERSION"));
-                    bar.show(Step::Message(text.to_string()), cx);
+                    let version = env!("CARGO_PKG_VERSION");
+                    bar.show(Step::Message(tr!("You have the newest version, %{version}", version)), cx);
                 }
                 (Err(error), Asked::ByUser) => {
-                    bar.show(Step::Message(format!("Could not look for updates: {error}")), cx);
+                    bar.show(Step::Message(tr!("Could not look for updates: %{error}", error)), cx);
                 }
                 (_, Asked::Automatically) => {}
             });
@@ -124,9 +124,12 @@ impl UpdateBar {
         let text = match choice::write(checks) {
             Ok(()) => {
                 self.checks = checks;
-                format!("Automatic update checks are {}", checks.label())
+                match checks {
+                    Checks::On => tr!("Automatic update checks are on"),
+                    Checks::Off => tr!("Automatic update checks are off"),
+                }
             }
-            Err(error) => format!("Could not save this choice: {error}"),
+            Err(error) => tr!("Could not save this choice: %{error}", error),
         };
         // An update on its way matters more than this message.
         if matches!(self.step, Step::Nothing | Step::Message(_)) {
@@ -168,7 +171,9 @@ impl UpdateBar {
         cx.spawn(async move |bar, cx| {
             let step = match downloaded.await {
                 Ok(installer) => Step::Downloaded(version, installer),
-                Err(error) => Step::Message(format!("Could not download version {version}: {error}")),
+                Err(error) => {
+                    Step::Message(tr!("Could not download version %{version}: %{error}", version, error))
+                }
             };
             let _ = bar.update(cx, |bar, cx| bar.show(step, cx));
         })
@@ -183,7 +188,7 @@ impl UpdateBar {
             let _ = bar.update(cx, |bar, cx| match installed {
                 Ok(()) => cx.quit(),
                 Err(error) => {
-                    let text = format!("Could not install version {version}: {error}");
+                    let text = tr!("Could not install version %{version}: %{error}", version, error);
                     bar.show(Step::Message(text), cx);
                 }
             });
@@ -192,22 +197,22 @@ impl UpdateBar {
     }
 
     /// The text and the label of the main button.
-    fn contents(&self) -> Option<(String, Option<&'static str>)> {
+    fn contents(&self) -> Option<(String, Option<String>)> {
         Some(match &self.step {
             Step::Nothing => return None,
-            Step::Looking => ("Looking for a new version".to_string(), None),
+            Step::Looking => (tr!("Looking for a new version"), None),
             Step::Found(version) => {
                 let label = match update::way() {
-                    Way::Install => "Download",
-                    Way::Page => "Open the download page",
+                    Way::Install => tr!("Download"),
+                    Way::Page => tr!("Open the download page"),
                 };
-                (format!("Version {version} is available"), Some(label))
+                (tr!("Version %{version} is available", version), Some(label))
             }
-            Step::Downloading(version) => (format!("Downloading version {version}"), None),
+            Step::Downloading(version) => (tr!("Downloading version %{version}", version), None),
             Step::Downloaded(version, _) => {
-                (format!("Version {version} is ready"), Some("Install and restart"))
+                (tr!("Version %{version} is ready", version), Some(tr!("Install and restart")))
             }
-            Step::Installing(version) => (format!("Installing version {version}"), None),
+            Step::Installing(version) => (tr!("Installing version %{version}", version), None),
             Step::Message(text) => (text.clone(), None),
         })
     }
@@ -218,22 +223,21 @@ impl UpdateBar {
 
     fn button(
         &self,
-        label: &'static str,
+        label: String,
         cx: &Context<Self>,
         on_click: impl Fn(&mut Self, &mut Context<Self>) + 'static,
     ) -> Stateful<Div> {
         let Look { hover, text, .. } = self.look;
         div()
-            .id(label)
+            .id(label.clone())
             .role(Role::Button)
-            .aria_label(label)
+            .aria_label(label.clone())
             .tab_index(0)
             .flex_none()
             .h(px(26.))
             .px(px(10.))
             .flex()
             .items_center()
-            .rounded(px(4.))
             .border_1()
             .border_color(transparent_black())
             .cursor_pointer()
@@ -252,7 +256,7 @@ impl Render for UpdateBar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some((text, action)) = self.contents() else { return div().id("no-update") };
         let Look { background, border, text: text_color, accent, accent_text, .. } = self.look;
-        let close = if action.is_some() { "Later" } else { "Close" };
+        let close = if action.is_some() { tr!("Later") } else { tr!("Close") };
         let action = action.map(|label| {
             let button = self.button(label, cx, Self::go_on).bg(accent).text_color(accent_text);
             button.hover(|style| style.opacity(0.85))

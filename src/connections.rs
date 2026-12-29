@@ -30,11 +30,12 @@ pub enum Environment {
 impl Environment {
     pub const ALL: [Self; 3] = [Self::Production, Self::Staging, Self::Development];
 
+    /// In English, as the log and the clients get it. The window translates it.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Production => "Production",
-            Self::Staging => "Staging",
-            Self::Development => "Development",
+            Self::Production => phrase!("Production"),
+            Self::Staging => phrase!("Staging"),
+            Self::Development => phrase!("Development"),
         }
     }
 
@@ -222,7 +223,7 @@ impl Connection {
         if self.session_settings.trim().is_empty() {
             return Ok(Vec::new());
         }
-        let parsed = connection_url::parse(&self.url).context("This is not a valid connection URL")?;
+        let parsed = connection_url::parse(&self.url).context(said!("This is not a valid connection URL"))?;
         session_settings::parse(parsed.url.product.engine(), &self.session_settings)
     }
 
@@ -231,9 +232,10 @@ impl Connection {
         if database.is_empty() {
             return Ok(self.url.clone());
         }
-        let mut url = connection_url::parse(&self.url).context("This is not a valid connection URL")?.url;
+        let mut url =
+            connection_url::parse(&self.url).context(said!("This is not a valid connection URL"))?.url;
         // There the name is a path, and would open any file of this computer.
-        ensure!(!url.product.engine().is_file(), "A file has no other databases");
+        ensure!(!url.product.engine().is_file(), said!("A file has no other databases"));
         url.database = database.to_owned();
         url.to_url()
     }
@@ -244,12 +246,12 @@ impl Connection {
         !matches!(self.environment, Some(Environment::Staging | Environment::Development))
     }
 
-    /// Such as "Production", or "Not marked".
+    /// Such as "Production", or "Not marked". In English, like `Environment::label`.
     pub fn environment_label(&self) -> &'static str {
         if practice::path_of(&self.url).is_some() {
-            return "Practice";
+            return phrase!("Practice");
         }
-        self.environment.map_or("Not marked", Environment::label)
+        self.environment.map_or(phrase!("Not marked"), Environment::label)
     }
 }
 
@@ -279,11 +281,13 @@ impl ConnectionStore {
     pub fn load(&self) -> Result<Vec<Connection>> {
         let content = match fs::read(&self.file) {
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-            content => content.with_context(|| format!("Could not read {}", self.file.display()))?,
+            content => {
+                content.with_context(|| said!("Could not read %{file}", file = self.file.display()))?
+            }
         };
         // Files of older versions were readable by everyone on this computer.
         restrict_to_this_user(&self.file)?;
-        let could_not_understand = || format!("Could not understand {}", self.file.display());
+        let could_not_understand = || said!("Could not understand %{file}", file = self.file.display());
         let mut connections: Vec<Connection> =
             serde_json::from_slice(&content).with_context(could_not_understand)?;
         let fields: Vec<serde_json::Value> =
@@ -300,7 +304,10 @@ impl ConnectionStore {
     /// Refuses a URL with a password in it, whoever put it there.
     pub fn save(&self, connections: &[Connection]) -> Result<()> {
         if let Some(leaking) = connections.iter().find(|connection| secrets::is_in_url(&connection.url)) {
-            bail!("{} was not saved, because its URL contains a password", leaking.name);
+            bail!(said!(
+                "%{leaking} was not saved, because its URL contains a password",
+                leaking = leaking.name
+            ));
         }
         write_private_file(&self.file, &serde_json::to_vec_pretty(connections)?)
     }
@@ -308,7 +315,7 @@ impl ConnectionStore {
 
 /// Writes a new file and then swaps it in, so a crash halfway keeps the old one. Only this user can read it.
 pub fn write_private_file(file: &Path, content: &[u8]) -> Result<()> {
-    let could_not_save = || format!("Could not save {}", file.display());
+    let could_not_save = || said!("Could not save %{file}", file = file.display());
     if let Some(folder) = file.parent() {
         make_private_folder(folder)?;
     }
@@ -328,11 +335,13 @@ pub fn write_private_file(file: &Path, content: &[u8]) -> Result<()> {
 }
 
 pub fn make_private_folder(folder: &Path) -> Result<()> {
-    platform::make_private_folder(folder).with_context(|| format!("Could not make {}", folder.display()))
+    platform::make_private_folder(folder)
+        .with_context(|| said!("Could not make %{folder}", folder = folder.display()))
 }
 
 fn restrict_to_this_user(file: &Path) -> Result<()> {
-    platform::restrict_to_this_user(file).with_context(|| format!("Could not protect {}", file.display()))?;
+    platform::restrict_to_this_user(file)
+        .with_context(|| said!("Could not protect %{file}", file = file.display()))?;
     if let Some(folder) = file.parent() {
         make_private_folder(folder)?;
     }
@@ -344,6 +353,6 @@ pub fn data_folder() -> Result<PathBuf> {
     if let Some(folder) = env::var_os("SWALE_DATA_DIR") {
         return Ok(PathBuf::from(folder));
     }
-    let home = env::home_dir().context("The home folder is unknown")?;
+    let home = env::home_dir().context(said!("The home folder is unknown"))?;
     Ok(platform::data_folder(&home))
 }

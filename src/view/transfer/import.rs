@@ -33,7 +33,12 @@ use crate::{
     },
 };
 
-const DELIMITERS: [(&str, u8); 4] = [("Comma", b','), ("Semicolon", b';'), ("Tab", b'\t'), ("Pipe", b'|')];
+const DELIMITERS: [(&str, u8); 4] = [
+    (phrase!("Comma"), b','),
+    (phrase!("Semicolon"), b';'),
+    (phrase!("Tab"), b'\t'),
+    (phrase!("Pipe"), b'|'),
+];
 
 enum State {
     /// With what went wrong with the last file.
@@ -146,15 +151,15 @@ impl ImportView {
     fn render_format(&self, cx: &mut Context<Self>) -> Option<Div> {
         let Format::Csv { delimiter, header } = self.format else { return None };
         let known = DELIMITERS.iter().find(|(_, byte)| *byte == delimiter);
-        let chosen = known.map_or("Other", |(label, _)| label);
-        let options = DELIMITERS.map(|(label, _)| label.to_owned()).to_vec();
+        let chosen = known.map_or_else(|| tr!("Other"), |(label, _)| tr!(label));
+        let options = DELIMITERS.map(|(label, _)| tr!(label)).to_vec();
         let delimiter_picker = picker("delimiter", chosen, options, cx, move |view, picked, window, cx| {
-            if let Some((_, delimiter)) = DELIMITERS.iter().find(|(label, _)| *label == picked) {
+            if let Some((_, delimiter)) = DELIMITERS.iter().find(|(label, _)| tr!(label) == picked) {
                 view.inspect(Format::Csv { delimiter: *delimiter, header }, window, cx);
             }
         });
         let has_header = Checkbox::new("first-line")
-            .label("First line has the names")
+            .label(tr!("First line has the names"))
             .checked(header == Header::FirstLine)
             .on_click(cx.listener(move |view, checked: &bool, window, cx| {
                 let header = if *checked { Header::FirstLine } else { Header::Missing };
@@ -181,12 +186,12 @@ impl ImportView {
             .child(div().text_color(cx.theme().muted_foreground).child(facts))
             .children(self.render_format(cx))
             .child(div().flex_1())
-            .child(self.render_choose("Another file", cx))
+            .child(self.render_choose(tr!("Another file"), cx))
             .child(
                 Button::new("review-import")
                     .primary()
                     .small()
-                    .label("Review")
+                    .label(tr!("Review"))
                     .disabled(target.is_err())
                     .on_click(cx.listener(|view, _, window, cx| view.review(window, cx))),
             );
@@ -208,7 +213,7 @@ impl ImportView {
             .into_any_element()
     }
 
-    fn render_choose(&self, label: &'static str, cx: &mut Context<Self>) -> Button {
+    fn render_choose(&self, label: String, cx: &mut Context<Self>) -> Button {
         Button::new("choose-file").outline().small().label(label).on_click(cx.listener(|_, _, window, cx| {
             choose_file(window, cx, |view, path, window, cx| view.open_file(path, window, cx))
         }))
@@ -222,16 +227,16 @@ impl Render for ImportView {
         } else {
             match &self.state {
                 State::NoFile(error) => {
-                    message("Import a file", "Drop a CSV, JSON or JSON Lines file here.", cx)
+                    message(tr!("Import a file"), tr!("Drop a CSV, JSON or JSON Lines file here."), cx)
                         .children(error.clone().map(|error| error_text("file-error", error, cx)))
-                        .child(self.render_choose("Choose a file", cx))
+                        .child(self.render_choose(tr!("Choose a file"), cx))
                         .into_any_element()
                 }
                 State::Inspecting { progress, size, .. } => {
                     let read = progress.bytes_read.load(Ordering::Relaxed);
-                    let label = format!("Looking at every row, {}", sizes(read, *size));
+                    let label = tr!("Looking at every row, %{size}", size = sizes(read, *size));
                     let stopping = progress.clone();
-                    let stop = Button::new("stop-looking").outline().small().label("Stop");
+                    let stop = Button::new("stop-looking").outline().small().label(tr!("Stop"));
                     let stop = stop.on_click(move |_, _, _| stopping.stop());
                     render_progress(label, read, Some(*size), stop, cx).into_any_element()
                 }

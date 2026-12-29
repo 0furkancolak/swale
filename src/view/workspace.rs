@@ -292,7 +292,7 @@ impl Workspace {
     ) {
         let form = cx.new(|cx| ConnectForm::new(None, window, cx));
         form.update(cx, |form, cx| form.fill_found(found, reason, window, cx));
-        self.show_form("Add connection", form, window, cx);
+        self.show_form(tr!("Add connection"), form, window, cx);
     }
 
     /// The quick search is closed by now, so a note says what goes on.
@@ -304,7 +304,7 @@ impl Workspace {
             self.open_form_for(&found, None, window, cx);
             return;
         }
-        let note = Notification::info(format!("Logging in to {}", found.name));
+        let note = Notification::info(tr!("Logging in to %{name}", name = found.name));
         window.push_notification(note.id::<LoggingIn>().autohide(false), cx);
         let logged_in = runtime::spawn_while_wanted(cx, login::log_in(found.clone()));
         self.logging_in = cx.spawn_in(window, async move |workspace, cx| {
@@ -478,14 +478,14 @@ impl Workspace {
             choices.push(Choice {
                 icon: IconName::Database,
                 name: connection.name.clone().into(),
-                detail: "Connection".into(),
+                detail: tr!("Connection").into(),
                 value: Found::Connection(connection.clone()),
             });
         }
         choices.push(Choice {
             icon: IconName::Plus,
-            name: "New practice database".into(),
-            detail: "An empty SQLite file to try things in".into(),
+            name: tr!("New practice database").into(),
+            detail: tr!("An empty SQLite file to try things in").into(),
             value: Found::NewPractice,
         });
         let workspace = cx.entity().downgrade();
@@ -501,7 +501,7 @@ impl Workspace {
             let (table, table_name, engine, columns) = rows.as_ref()?;
             Some(Choice {
                 icon: IconName::ListFilter,
-                name: format!("Find “{text}” in the rows").into(),
+                name: tr!("Find “%{text}” in the rows", text).into(),
                 detail: table_name.clone(),
                 value: Found::Rows { table: table.clone(), filter: rows_with_text(*engine, columns, text)? },
             })
@@ -515,7 +515,7 @@ impl Workspace {
             let unknown = local.into_iter().filter(|found| found.saved_in(&saved).is_none());
             let choices = unknown.map(|found| Choice {
                 icon: IconName::Database,
-                name: format!("Connect to {}", found.name).into(),
+                name: tr!("Connect to %{name}", name = found.name).into(),
                 detail: format!("{}, {}", found.product_label(), found.address()).into(),
                 value: Found::Local(found),
             });
@@ -560,7 +560,7 @@ impl Workspace {
     // Managing
 
     pub fn open_form(&mut self, edited: Option<Connection>, window: &mut Window, cx: &mut Context<Self>) {
-        let title = if edited.is_some() { "Edit connection" } else { "Add connection" };
+        let title = if edited.is_some() { tr!("Edit connection") } else { tr!("Add connection") };
         let is_new = edited.is_none();
         let form = cx.new(|cx| ConnectForm::new(edited, window, cx));
         if is_new {
@@ -572,7 +572,7 @@ impl Workspace {
 
     fn show_form(
         &mut self,
-        title: &'static str,
+        title: String,
         form: Entity<ConnectForm>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -585,7 +585,7 @@ impl Workspace {
             }
             let submitted_form = form.clone();
             dialog
-                .title(title)
+                .title(title.clone())
                 .w(px(520.))
                 .child(form.clone())
                 // Enter lands here. The dialog stays open until the connection works.
@@ -637,7 +637,8 @@ impl Workspace {
     fn open_practice_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // The list is not saved then, so a new file would be lost from sight.
         let Ok(connections) = &self.connections else { return };
-        let form = practice_dialogs::open_form(practice::free_name("Practice", connections), window, cx);
+        let form =
+            practice_dialogs::open_form(practice::free_name(&tr!("Practice"), connections), window, cx);
         self.form_subscription =
             Some(cx.subscribe_in(&form, window, |workspace, _, Created(connection), window, cx| {
                 window.close_dialog(cx);
@@ -657,7 +658,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let Some(path) = practice::path_of(&connection.url) else { return };
-        let name = practice::free_name(&format!("{} copy", connection.name), self.connections());
+        let name =
+            practice::free_name(&tr!("%{connection} copy", connection = connection.name), self.connections());
         let copied = runtime::spawn_blocking(cx, move || practice::duplicate(&path, &name));
         cx.spawn_in(window, async move |workspace, cx| {
             let copied = copied.await;
@@ -676,11 +678,11 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let workspace = cx.entity().downgrade();
-        let title = format!("Start {} over?", connection.name);
-        let start_over = Answer::new("start-over", "Start over", move |window, cx| {
+        let title = tr!("Start %{connection} over?", connection = connection.name);
+        let start_over = Answer::new("start-over", tr!("Start over"), move |window, cx| {
             _ = workspace.update(cx, |workspace, cx| workspace.start_over(connection.clone(), window, cx));
         });
-        let description = "Every table and row in it is deleted. This cannot be undone.";
+        let description = tr!("Every table and row in it is deleted. This cannot be undone.");
         practice_dialogs::ask(title, description, vec![start_over.loses_data()], window, cx);
     }
 
@@ -718,18 +720,18 @@ impl Workspace {
         };
         let (trash_file, description) = if cfg!(windows) {
             (
-                "Recycle the file",
-                "It leaves the list. Its file can stay where it is or go to the Recycle Bin.",
+                tr!("Recycle the file"),
+                tr!("It leaves the list. Its file can stay where it is or go to the Recycle Bin."),
             )
         } else {
             (
-                "Move the file to the Trash",
-                "It leaves the list. Its file can stay where it is or go to the Trash.",
+                tr!("Move the file to the Trash"),
+                tr!("It leaves the list. Its file can stay where it is or go to the Trash."),
             )
         };
-        let keeps_file = answer("keep-file", "Keep the file", false);
+        let keeps_file = answer("keep-file", tr!("Keep the file"), false);
         let moves_file = answer("trash-file", trash_file, true).loses_data();
-        let title = format!("Remove {}?", connection.name);
+        let title = tr!("Remove %{connection}?", connection = connection.name);
         practice_dialogs::ask(title, description, vec![keeps_file, moves_file], window, cx);
     }
 
@@ -758,10 +760,10 @@ impl Workspace {
             let workspace = workspace.clone();
             let connection_id = connection.id.clone();
             alert
-                .title(format!("Remove {}?", connection.name))
-                .description("Its saved password is deleted too. The database itself is not touched.")
+                .title(tr!("Remove %{connection}?", connection = connection.name))
+                .description(tr!("Its saved password is deleted too. The database itself is not touched."))
                 .show_cancel(true)
-                .ok_text("Remove")
+                .ok_text(tr!("Remove"))
                 .ok_variant(ButtonVariant::Danger)
                 .on_ok(move |_, window, cx| {
                     _ = workspace.update(cx, |workspace, cx| {
@@ -801,21 +803,22 @@ impl Workspace {
                 .child(div().flex_1().min_h_0().child(self.render_connections(cx)))
                 .into_any_element(),
             Screen::Connecting { connection, switch, workbench, .. } => {
-                let title = format!("Connecting to {}", connection.name);
+                let title = tr!("Connecting to %{connection}", connection = connection.name);
                 let page = message(title, "", cx).child(Spinner::new());
                 self.render_closed(switch, workbench, page, window, cx)
             }
             Screen::Failed { connection, switch, workbench, error } => {
                 let edited = connection.clone();
-                let edit = Button::new("edit-failed").outline().small().label("Edit connection").on_click(
-                    cx.listener(move |workspace, _, window, cx| {
-                        workspace.open_form(Some(edited.clone()), window, cx);
-                    }),
-                );
+                let edit =
+                    Button::new("edit-failed").outline().small().label(tr!("Edit connection")).on_click(
+                        cx.listener(move |workspace, _, window, cx| {
+                            workspace.open_form(Some(edited.clone()), window, cx);
+                        }),
+                    );
                 let retry =
                     cx.listener(|workspace, _: &ClickEvent, window, cx| workspace.open_again(window, cx));
                 let buttons = h_flex().pt_2().gap_2().child(retry_button(retry)).child(edit);
-                let title = format!("Could not connect to {}", connection.name);
+                let title = tr!("Could not connect to %{connection}", connection = connection.name);
                 let page = message(title, error.clone(), cx).child(buttons);
                 self.render_closed(switch, workbench, page, window, cx)
             }
@@ -843,8 +846,8 @@ impl Workspace {
 
     fn render_connections(&self, cx: &mut Context<Self>) -> AnyElement {
         if let Err(error) = &self.connections {
-            let hint = format!("{error}. Fix or move the file, then open Swale again.");
-            return message("Your saved connections could not be read", hint, cx).into_any_element();
+            let hint = tr!("%{error}. Fix or move the file, then open Swale again.", error);
+            return message(tr!("Your saved connections could not be read"), hint, cx).into_any_element();
         }
         self.page.clone().into_any_element()
     }
@@ -919,5 +922,5 @@ fn on_quit(window: &Window, cx: &mut Context<Workspace>) {
 pub fn environment_tag(connection: &Connection, cx: &App) -> Option<impl IntoElement + use<>> {
     let is_marked = connection.environment.is_some() || practice::path_of(&connection.url).is_some();
     let muted = cx.theme().muted_foreground;
-    is_marked.then(|| div().px_2().text_xs().text_color(muted).child(connection.environment_label()))
+    is_marked.then(|| div().px_2().text_xs().text_color(muted).child(tr!(connection.environment_label())))
 }

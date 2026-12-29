@@ -47,12 +47,12 @@ pub enum Section {
 impl Section {
     const ALL: [Self; 4] = [Self::Import, Self::Script, Self::Backup, Self::Copy];
 
-    fn label(self) -> &'static str {
+    fn label(self) -> String {
         match self {
-            Self::Import => "Import file",
-            Self::Script => "Run SQL file",
-            Self::Backup => "Backup",
-            Self::Copy => "Copy to connection",
+            Self::Import => tr!("Import file"),
+            Self::Script => tr!("Run SQL file"),
+            Self::Backup => tr!("Backup"),
+            Self::Copy => tr!("Copy to connection"),
         }
     }
 }
@@ -194,5 +194,5 @@ fn render_progress(label: String, done: u64, total: Option<u64>, stop: Button, c
 
 /// `12.0 MB of 1.0 GB`
 fn sizes(done: u64, total: u64) -> String {
-    format!("{} of {}", readable_size(done), readable_size(total))
+    tr!("%{done} of %{total}", done = readable_size(done), total = readable_size(total))
 }

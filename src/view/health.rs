@@ -23,7 +23,7 @@ use super::{
 use crate::{
     assets::ASK,
     db::Server,
-    health::{self, CheckResult, Finding, Findings, Severity},
+    health::{self, CheckResult, Finding, Findings, Severity, shown},
     runtime, theme,
 };
 
@@ -77,8 +77,8 @@ impl HealthView {
 
     fn render_results(&self, results: &[CheckResult], cx: &mut Context<Self>) -> AnyElement {
         if results.is_empty() {
-            let detail = format!("There are no checks for {} yet.", self.server.engine().label());
-            return message("Nothing to check", detail, cx).into_any_element();
+            let detail = tr!("There are no checks for %{engine} yet.", engine = self.server.engine().label());
+            return message(tr!("Nothing to check"), detail, cx).into_any_element();
         }
         let mut problems = Vec::new();
         let mut unchecked = Vec::new();
@@ -86,12 +86,12 @@ impl HealthView {
             match &result.findings {
                 Ok(findings) if !findings.list.is_empty() => problems.push((result, findings)),
                 Ok(_) => {}
-                Err(error) => unchecked.push(format!("{}: {error:#}", result.check.title)),
+                Err(error) => unchecked.push(format!("{}: {error:#}", tr!(result.check.title))),
             }
         }
         if problems.is_empty() && unchecked.is_empty() {
-            let detail = format!("All {} checks passed.", results.len());
-            return message("No problems found", detail, cx).into_any_element();
+            let detail = tr!("All %{count} checks passed.", count = results.len());
+            return message(tr!("No problems found"), detail, cx).into_any_element();
         }
         problems.sort_by_key(|(result, _)| result.check.severity);
         let passed = results.len() - problems.len() - unchecked.len();
@@ -109,7 +109,7 @@ impl HealthView {
             .gap_6()
             .children(sections)
             .children(could_not_check)
-            .child(div().text_sm().text_color(muted).child(format!("{passed} other checks passed.")));
+            .child(div().text_sm().text_color(muted).child(tr!("%{passed} other checks passed.", passed)));
         div().size_full().overflow_y_scrollbar().child(column).into_any_element()
     }
 
@@ -123,11 +123,13 @@ impl HealthView {
         let theme = cx.theme();
         let (muted, border) = (theme.muted_foreground, theme.border);
         let urgent = (result.check.severity == Severity::Urgent)
-            .then(|| div().text_xs().text_color(theme.danger).child("Urgent"));
+            .then(|| div().text_xs().text_color(theme.danger).child(tr!("Urgent")));
         let heading = v_flex()
             .gap_1()
-            .child(h_flex().gap_2().child(div().font_medium().child(result.check.title)).children(urgent))
-            .child(div().text_sm().text_color(muted).child(result.check.reason));
+            .child(
+                h_flex().gap_2().child(div().font_medium().child(tr!(result.check.title))).children(urgent),
+            )
+            .child(div().text_sm().text_color(muted).child(tr!(result.check.reason)));
         let rows: Vec<_> = findings
             .list
             .iter()
@@ -140,7 +142,7 @@ impl HealthView {
             .collect();
         let more = findings
             .has_more
-            .then(|| div().px_3().py_2().text_xs().text_color(muted).child("There are more of these."));
+            .then(|| div().px_3().py_2().text_xs().text_color(muted).child(tr!("There are more of these.")));
         v_flex()
             .gap_2()
             .child(heading)
@@ -151,6 +153,7 @@ impl HealthView {
         let theme = cx.theme();
         let muted = theme.muted_foreground;
         let mono = theme.mono_font_family.clone();
+        // For Claude, so in English.
         let mut question = format!("{title}: {}, {}. What should I do?", finding.place, finding.detail);
         if let Some(fix) = &finding.fix {
             question.push_str(&format!(" The suggested statement is: {fix}"));
@@ -159,7 +162,7 @@ impl HealthView {
             .ghost()
             .small()
             .icon(Icon::empty().path(ASK))
-            .tooltip("Ask AI")
+            .tooltip(tr!("Ask AI"))
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(AskAbout(question.clone()))));
         let fix = finding.fix.clone().map(|fix| {
             let copied = fix.clone();
@@ -167,7 +170,7 @@ impl HealthView {
                 .ghost()
                 .small()
                 .icon(IconName::Copy)
-                .tooltip("Copy the fix")
+                .tooltip(tr!("Copy the fix"))
                 .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copied.clone())));
             let text = div().flex_1().min_w_0().text_xs().font_family(mono).child(sql(fix.into(), cx));
             h_flex().gap_2().child(text).child(copy)
@@ -183,7 +186,7 @@ impl HealthView {
                     .text_sm()
                     .child(div().flex_shrink_0().child(finding.place.clone()))
                     .child(
-                        div().flex_1().min_w_0().truncate().text_color(muted).child(finding.detail.clone()),
+                        div().flex_1().min_w_0().truncate().text_color(muted).child(shown(&finding.detail)),
                     )
                     .child(ask),
             )
@@ -198,20 +201,20 @@ impl Render for HealthView {
             .ghost()
             .small()
             .icon(IconName::RefreshCw)
-            .tooltip_with_action("Check again", &ReloadPage, None)
+            .tooltip_with_action(tr!("Check again"), &ReloadPage, None)
             .loading(is_examining)
             .on_click(cx.listener(|view, _, _, cx| view.examine_again(cx)));
-        let header = bar(cx).justify_between().child(div().font_medium().child("Health")).child(again);
+        let header = bar(cx).justify_between().child(div().font_medium().child(tr!("Health"))).child(again);
         let content = match &self.state {
             State::Examining { .. } => {
-                message("Looking for problems", "", cx).child(Spinner::new()).into_any_element()
+                message(tr!("Looking for problems"), "", cx).child(Spinner::new()).into_any_element()
             }
             State::Examined(results) => {
                 let results = results.clone();
                 self.render_results(&results, cx)
             }
             State::Failed(error) => {
-                message("The database could not be checked", error.clone(), cx).into_any_element()
+                message(tr!("The database could not be checked"), error.clone(), cx).into_any_element()
             }
         };
         v_flex().size_full().child(header).child(div().flex_1().min_h_0().child(content))

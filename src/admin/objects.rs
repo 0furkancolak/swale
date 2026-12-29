@@ -34,18 +34,34 @@ impl Kind {
         }
     }
 
+    /// Also what the servers are asked to answer, so it is translated where it is shown.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Database => "Database",
-            Self::Schema => "Schema",
-            Self::Table => "Table",
-            Self::View => "View",
-            Self::MaterializedView => "Materialized view",
-            Self::Sequence => "Sequence",
-            Self::Function => "Function",
-            Self::Procedure => "Procedure",
-            Self::Trigger => "Trigger",
+            Self::Database => phrase!("Database"),
+            Self::Schema => phrase!("Schema"),
+            Self::Table => phrase!("Table"),
+            Self::View => phrase!("View"),
+            Self::MaterializedView => phrase!("Materialized view"),
+            Self::Sequence => phrase!("Sequence"),
+            Self::Function => phrase!("Function"),
+            Self::Procedure => phrase!("Procedure"),
+            Self::Trigger => phrase!("Trigger"),
         }
+    }
+
+    /// Inside a sentence, in the language of the window.
+    pub fn noun(self) -> String {
+        tr!(match self {
+            Self::Database => phrase!("database"),
+            Self::Schema => phrase!("schema"),
+            Self::Table => phrase!("table"),
+            Self::View => phrase!("view"),
+            Self::MaterializedView => phrase!("materialized view"),
+            Self::Sequence => phrase!("sequence"),
+            Self::Function => phrase!("function"),
+            Self::Procedure => phrase!("procedure"),
+            Self::Trigger => phrase!("trigger"),
+        })
     }
 
     fn keyword(self) -> &'static str {
@@ -80,7 +96,7 @@ impl Kind {
         LISTED
             .into_iter()
             .find(|kind| kind.label() == label)
-            .with_context(|| format!("The server listed an unknown kind of object: {label}"))
+            .with_context(|| said!("The server listed an unknown kind of object: %{label}", label))
     }
 }
 
@@ -173,7 +189,7 @@ pub async fn list(server: &Server) -> Result<Vec<Object>> {
                AND TRIGGER_SCHEMA = COALESCE(DATABASE(), TRIGGER_SCHEMA)
              ORDER BY 2, 1, 3"
         }
-        other => bail!("Swale cannot administer {} yet", other.label()),
+        other => bail!(said!("Swale cannot administer %{other} yet", other = other.label())),
     };
     let result = server.run(query, MAX_OBJECTS).await?;
     result.rows.into_iter().map(read_object).collect()
@@ -182,14 +198,14 @@ pub async fn list(server: &Server) -> Result<Vec<Object>> {
 fn read_object(row: Row) -> Result<Object> {
     let Ok([Some(kind), Some(schema), Some(name), Some(arguments), Some(table)]) = <[_; 5]>::try_from(row)
     else {
-        bail!("The server described an object in an unexpected way");
+        bail!(said!("The server described an object in an unexpected way"));
     };
     Ok(Object { kind: Kind::of_label(&kind)?, schema, name, arguments, table })
 }
 
 /// `query` is the SELECT of a view, and ignored for everything else.
 pub fn create(engine: Engine, object: &Object, query: &str) -> Result<Vec<Step>> {
-    ensure!(!object.name.trim().is_empty(), "Give it a name");
+    ensure!(!object.name.trim().is_empty(), said!("Give it a name"));
     let name = object.reference(engine);
     Ok(vec![match object.kind {
         Kind::Database => {
@@ -201,16 +217,16 @@ pub fn create(engine: Engine, object: &Object, query: &str) -> Result<Vec<Step>>
         }
         Kind::View => {
             let query = query.trim().trim_end_matches(';');
-            ensure!(!query.is_empty(), "Write the SELECT of the view");
+            ensure!(!query.is_empty(), said!("Write the SELECT of the view"));
             Step::quick(format!("CREATE VIEW {name} AS\n{query}"))
         }
-        kind => bail!("A {} cannot be created here", kind.label().to_lowercase()),
+        kind => bail!(said!("A %{kind} cannot be created here", kind = kind.noun())),
     }])
 }
 
 pub fn rename(engine: Engine, object: &Object, new_name: &str) -> Result<Vec<Step>> {
-    ensure!(!new_name.trim().is_empty(), "Give it a name");
-    ensure!(new_name != object.name, "This is the name it has");
+    ensure!(!new_name.trim().is_empty(), said!("Give it a name"));
+    ensure!(new_name != object.name, said!("This is the name it has"));
     let new = identifier(engine, new_name);
     let step = match (engine, object.kind) {
         (Engine::Postgres, kind) => {
@@ -223,7 +239,7 @@ pub fn rename(engine: Engine, object: &Object, new_name: &str) -> Result<Vec<Ste
             Step::quick(format!("RENAME TABLE {} TO {new}", object.reference(engine)))
         }
         (engine, kind) => {
-            bail!("{} cannot rename a {}", engine.label(), kind.label().to_lowercase())
+            bail!(said!("%{engine} cannot rename a %{kind}", engine = engine.label(), kind = kind.noun()))
         }
     };
     Ok(vec![step])
@@ -266,18 +282,18 @@ pub async fn definition(server: &Server, object: &Object) -> Result<String> {
                 .position(|column| {
                     column.name.starts_with("Create ") || column.name == "SQL Original Statement"
                 })
-                .context("The server did not show the definition")?;
-            let row = shown.rows.into_iter().next().context("It no longer exists")?;
-            let text = row.into_iter().nth(index).flatten().context(
-                "This user may not see the definition. It needs the right SHOW_ROUTINE or ownership",
-            )?;
+                .context(said!("The server did not show the definition"))?;
+            let row = shown.rows.into_iter().next().context(said!("It no longer exists"))?;
+            let text = row.into_iter().nth(index).flatten().context(said!(
+                "This user may not see the definition. It needs the right SHOW_ROUTINE or ownership"
+            ))?;
             Ok(if object.kind == Kind::View {
                 text.replacen("CREATE ", "CREATE OR REPLACE ", 1)
             } else {
                 text
             })
         }
-        other => bail!("Swale cannot administer {} yet", other.label()),
+        other => bail!(said!("Swale cannot administer %{other} yet", other = other.label())),
     }
 }
 
@@ -305,17 +321,17 @@ async fn postgres_definition(server: &Server, object: &Object) -> Result<String>
              WHERE n.nspname = {schema} AND c.relname = {} AND t.tgname = {name}",
             literal(Engine::Postgres, &object.table)
         ),
-        kind => bail!("A {} has no text to edit", kind.label().to_lowercase()),
+        kind => bail!(said!("A %{kind} has no text to edit", kind = kind.noun())),
     };
     let result = server.run(&query, 1).await?;
     let text = result.rows.into_iter().next().and_then(|row| row.into_iter().next()).flatten();
-    text.context("It no longer exists")
+    text.context(said!("It no longer exists"))
 }
 
 /// Puts the edited text in the place of the object. The text has to make the same object again.
 pub fn replace(engine: Engine, object: &Object, edited: &str) -> Result<Vec<Step>> {
     let edited = edited.trim();
-    ensure!(!edited.is_empty(), "There is nothing to save");
+    ensure!(!edited.is_empty(), said!("There is nothing to save"));
     let is_replacing = edited
         .split_whitespace()
         .take(3)
@@ -326,7 +342,7 @@ pub fn replace(engine: Engine, object: &Object, edited: &str) -> Result<Vec<Step
     }
     ensure!(
         edited.split_whitespace().next().is_some_and(|word| word.eq_ignore_ascii_case("CREATE")),
-        "The text has to start with CREATE"
+        said!("The text has to start with CREATE")
     );
     // MySQL leaves the database out of the text it shows. Without one the CREATE would fail after the DROP.
     let place = (engine == Engine::MySql && !object.schema.is_empty())
@@ -362,7 +378,7 @@ pub async fn sequences(server: &Server) -> Result<Vec<Sequence>> {
         let Ok([Some(schema), Some(name), Some(increment), Some(maximum), last_value]) =
             <[_; 5]>::try_from(row)
         else {
-            bail!("The server described a sequence in an unexpected way");
+            bail!(said!("The server described a sequence in an unexpected way"));
         };
         Ok(Sequence { schema, name, last_value, increment, maximum })
     });

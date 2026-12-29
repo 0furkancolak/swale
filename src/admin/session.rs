@@ -34,7 +34,7 @@ impl Session {
                 }
                 Ok(Self::MySql(Box::new(connection)))
             }
-            other => bail!("Swale cannot administer {} yet", other.engine().label()),
+            other => bail!(said!("Swale cannot administer %{engine} yet", engine = other.engine().label())),
         }
     }
 

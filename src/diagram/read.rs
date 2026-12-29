@@ -35,7 +35,7 @@ pub async fn read_database(server: &Server) -> Result<Database> {
         Engine::MySql => read_mysql(server).await?,
         Engine::Sqlite => read_sqlite(server).await?,
         engine if engine.speaks_sql() => read_columns_only(server).await?,
-        engine => bail!("{} has no tables to draw", engine.label()),
+        engine => bail!(said!("%{engine} has no tables to draw", engine = engine.label())),
     };
     mark_one_to_one(&mut database.design);
     Ok(database)
@@ -51,7 +51,10 @@ impl Lines {
     async fn of(server: &Server, query: &str) -> Result<Self> {
         let answer = server.run(query, MAX_LINES).await?;
         if answer.is_cut {
-            bail!("This database has more than {MAX_LINES} columns or indexes, which is too much to draw");
+            bail!(said!(
+                "This database has more than %{most} columns or indexes, which is too much to draw",
+                most = MAX_LINES
+            ));
         }
         Ok(Self { rows: answer.rows })
     }
@@ -153,9 +156,10 @@ impl Relations {
         let (kept, dropped): (Vec<_>, Vec<_>) =
             self.relations.into_iter().partition(|relation| is_read(&relation.from) && is_read(&relation.to));
         let lost = dropped.iter().map(|relation| {
-            format!(
-                "The relation from {} leads to {}, which is not drawn",
-                relation.from.table, relation.to.table
+            tr!(
+                "The relation from %{from} leads to %{to}, which is not drawn",
+                from = relation.from.table,
+                to = relation.to.table
             )
         });
         notices.extend(lost);
@@ -249,9 +253,10 @@ async fn read_postgres(server: &Server) -> Result<Database> {
         let counts = line.is(5) || default.as_ref().is_some_and(|default| default.starts_with("nextval("));
         let is_generated = line.is(6);
         if is_generated {
-            notices.push(format!(
-                "{name}.{} is calculated by the server, which a design does not say",
-                line.text(2)
+            notices.push(tr!(
+                "%{name}.%{text} is calculated by the server, which a design does not say",
+                name,
+                text = line.text(2)
             ));
         }
         let column = Column {
@@ -395,8 +400,11 @@ struct IndexPlace {
 impl IndexPlace {
     fn is_beyond_a_design(&self, notices: &mut Vec<String>) {
         let Self { table, name } = self;
-        let notice =
-            format!("The index {name} on {table} has parts that a design cannot say. It stays as it is");
+        let notice = tr!(
+            "The index %{name} on %{table} has parts that a design cannot say. It stays as it is",
+            name,
+            table
+        );
         if notices.last() != Some(&notice) {
             notices.push(notice);
         }
@@ -445,7 +453,7 @@ async fn read_mysql(server: &Server) -> Result<Database> {
         let is_generated =
             extra.contains("virtual") || extra.contains("stored") || extra.contains("persistent");
         if is_generated {
-            notices.push(format!("{place} is calculated by the server, which a design does not say"));
+            notices.push(tr!("%{place} is calculated by the server, which a design does not say", place));
         }
         let mut default = match line.optional(4) {
             _ if is_generated => None,
@@ -466,7 +474,7 @@ async fn read_mysql(server: &Server) -> Result<Database> {
                     expression.push(' ');
                     expression.push_str(&extra[at..]);
                 }
-                _ => notices.push(format!("{place} is set on every update, which a design does not say")),
+                _ => notices.push(tr!("%{place} is set on every update, which a design does not say", place)),
             }
         }
         let mut data_type = line.text(2);
@@ -570,7 +578,7 @@ async fn read_mysql(server: &Server) -> Result<Database> {
             }
         }
         // MySQL before 8.0.16 has no checks and no table for them.
-        Err(_) => notices.push("This server does not say which checks it has".to_owned()),
+        Err(_) => notices.push(tr!("This server does not say which checks it has")),
     }
 
     let mut design = Design { tables: tables.finish(), ..Design::default() };
@@ -583,7 +591,7 @@ async fn read_mysql(server: &Server) -> Result<Database> {
 
 async fn read_sqlite(server: &Server) -> Result<Database> {
     let mut tables = Tables::default();
-    let mut notices = vec!["Checks in SQLite are not read".to_owned()];
+    let mut notices = vec![tr!("Checks in SQLite are not read")];
     // Attached files count as other schemas and are left out.
     let own_tables = "from pragma_table_list t";
     let is_own = "t.schema = 'main' and t.type = 'table' and t.name not like 'sqlite\\_%' escape '\\'";
@@ -605,7 +613,11 @@ async fn read_sqlite(server: &Server) -> Result<Database> {
             keys.insert((name.clone(), place_in_key), line.text(1));
         }
         if line.is(6) {
-            notices.push(format!("{name}.{} is calculated, which a design does not say", line.text(1)));
+            notices.push(tr!(
+                "%{name}.%{text} is calculated, which a design does not say",
+                name,
+                text = line.text(1)
+            ));
         }
         let column = Column {
             name: line.text(1),
@@ -680,9 +692,10 @@ async fn read_sqlite(server: &Server) -> Result<Database> {
 
 async fn read_columns_only(server: &Server) -> Result<Database> {
     let schema = read_schema(server).await?;
-    let mut notices = vec![format!("Keys and relations are not read from {}", server.engine().label())];
+    let mut notices =
+        vec![tr!("Keys and relations are not read from %{engine}", engine = server.engine().label())];
     if schema.is_cut {
-        notices.push("There are more tables than are drawn".to_owned());
+        notices.push(tr!("There are more tables than are drawn"));
     }
     let tables = schema.tables.into_iter().map(|table| {
         let columns = table.columns.into_iter().map(|column| Column {

@@ -92,7 +92,8 @@ impl ClickHouse {
             }
             answer => answer?,
         };
-        server.current_database = text(rows.first().context("The server did not name the database")?, 0)?;
+        server.current_database =
+            text(rows.first().context(said!("The server did not name the database"))?, 0)?;
         Ok(server)
     }
 
@@ -139,7 +140,11 @@ impl ClickHouse {
             .await?;
         let columns = columns.iter().map(read_column).collect::<Result<Vec<_>>>()?;
         if columns.is_empty() {
-            bail!("{}.{} no longer exists or has no columns", relation.schema, relation.name);
+            bail!(said!(
+                "%{schema}.%{relation} no longer exists or has no columns",
+                schema = relation.schema,
+                relation = relation.name
+            ));
         }
         // A primary key does not have to be unique here, so there is none that names one row.
         Ok(Table { relation, columns, key: Vec::new() })
@@ -214,7 +219,7 @@ impl ClickHouse {
         let response = accepted(request.send().await.map_err(describe)?).await?;
         let format = response.headers().get("X-ClickHouse-Format");
         if format.is_some_and(|format| format != FORMAT) {
-            bail!("Remove the FORMAT clause, Swale reads the answer in its own format");
+            bail!(said!("Remove the FORMAT clause, Swale reads the answer in its own format"));
         }
         let affected_rows = written_rows(&response);
         Ok(Changed { result: read_answer(response, max_rows).await?, affected_rows })
@@ -241,13 +246,13 @@ fn written_rows(response: &Response) -> Option<u64> {
 }
 
 fn read_url(url: &str, password: Option<&str>) -> Result<Endpoint> {
-    let url = Url::parse(url).context("This is not a valid connection URL")?;
+    let url = Url::parse(url).context(said!("This is not a valid connection URL"))?;
     let mut is_secure = false;
     for (name, value) in url.query_pairs() {
         match (name.as_ref(), value.as_ref()) {
             ("secure", "true" | "1") => is_secure = true,
             ("secure", "false" | "0") => is_secure = false,
-            _ => bail!("Swale does not know the option {name}={value}"),
+            _ => bail!(said!("Swale does not know the option %{option}", option = format!("{name}={value}"))),
         }
     }
     let (scheme, default_port) = if is_secure {
@@ -255,12 +260,12 @@ fn read_url(url: &str, password: Option<&str>) -> Result<Endpoint> {
     } else {
         ("http", super::Engine::ClickHouse.default_port())
     };
-    let host = url.host_str().context("The URL has no host")?;
+    let host = url.host_str().context(said!("The URL has no host"))?;
     let port = url.port().unwrap_or(default_port);
     let named = |encoded: &str| Some(percent_decode(encoded)).filter(|name| !name.is_empty());
     Ok(Endpoint {
         url: Url::parse(&format!("{scheme}://{host}:{port}/"))
-            .context("This is not a valid connection URL")?,
+            .context(said!("This is not a valid connection URL"))?,
         user: named(url.username()).unwrap_or_else(|| "default".to_owned()),
         password: password.map(str::to_owned).or_else(|| url.password().map(percent_decode)),
         database: named(url.path().trim_matches('/')),
@@ -283,7 +288,7 @@ async fn accepted(response: Response) -> Result<Response> {
     let body = response.bytes().await.map_err(describe)?;
     let message = server_error(&body).unwrap_or_else(|| {
         let start: String = String::from_utf8_lossy(&body).chars().take(MAX_CELL_CHARS).collect();
-        anyhow!("The server answered {status}: {}", start.trim())
+        anyhow!(said!("The server answered %{status}: %{start}", status, start = start.trim()))
     });
     Err(message)
 }
@@ -309,9 +314,8 @@ async fn read_answer(mut response: Response, max_rows: usize) -> Result<QueryRes
                 while let Ok(Some(chunk)) = response.chunk().await {
                     rest.extend_from_slice(&chunk);
                 }
-                return Err(
-                    server_error(&rest).unwrap_or_else(|| anyhow!("The server sent a row Swale cannot read"))
-                );
+                return Err(server_error(&rest)
+                    .unwrap_or_else(|| anyhow!(said!("The server sent a row Swale cannot read"))));
             };
             line_start += line.len() + 1;
             if result.columns.is_empty() {
@@ -331,7 +335,7 @@ async fn read_answer(mut response: Response, max_rows: usize) -> Result<QueryRes
     if unread.is_empty() {
         return Ok(result);
     }
-    Err(server_error(&unread).unwrap_or_else(|| anyhow!("The answer of the server ended early")))
+    Err(server_error(&unread).unwrap_or_else(|| anyhow!(said!("The answer of the server ended early"))))
 }
 
 /// None when the line is not a row, which is how an error in the middle of an answer shows.
@@ -435,7 +439,7 @@ fn read_column(row: &Row) -> Result<Column> {
 }
 
 fn text(row: &Row, index: usize) -> Result<String> {
-    row.get(index).cloned().flatten().context("The server left out a value it always sends")
+    row.get(index).cloned().flatten().context(said!("The server left out a value it always sends"))
 }
 
 #[cfg(test)]

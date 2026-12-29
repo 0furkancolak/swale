@@ -1,3 +1,9 @@
+rust_i18n::i18n!("locales");
+
+// First, because its macros are used everywhere below.
+#[macro_use]
+pub mod language;
+
 pub mod activity;
 pub mod admin;
 pub mod assets;

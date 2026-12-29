@@ -44,12 +44,7 @@ struct Tools {
 
 enum Work {
     None,
-    Running {
-        what: &'static str,
-        progress: Arc<Progress>,
-        _task: gpui_kit::Task<()>,
-        _redraw: gpui_kit::Task<()>,
-    },
+    Running { what: String, progress: Arc<Progress>, _task: gpui_kit::Task<()>, _redraw: gpui_kit::Task<()> },
     Done(String),
     Failed(String),
 }
@@ -98,7 +93,7 @@ impl BackupView {
     /// Runs something that blocks, with a way to stop it.
     fn work(
         &mut self,
-        what: &'static str,
+        what: String,
         cx: &mut Context<Self>,
         work: impl FnOnce(&Progress) -> Result<String> + Send + 'static,
     ) {
@@ -137,10 +132,10 @@ impl BackupView {
 
     pub fn back_up(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let Some(tools) = self.tools.clone() else { return };
-        self.work("Written", cx, move |progress| {
+        self.work(tr!("Written"), cx, move |progress| {
             let tool = tools.dump.as_ref().map_err(|missing| anyhow::anyhow!(missing.clone()))?;
             let size = backup::back_up(tool, &tools.login, tools.password.as_deref(), &path, progress)?;
-            Ok(format!("{} saved to {}", readable_size(size), path.display()))
+            Ok(tr!("%{size} saved to %{path}", size = readable_size(size), path = path.display()))
         });
     }
 
@@ -173,7 +168,7 @@ impl BackupView {
             table: Some(tools.login.database.clone()),
             undo: Undo::RolledBack,
             author: Author::Person,
-            outlook: Outlook::lost("Swale cannot undo a restore."),
+            outlook: Outlook::lost(tr!("Swale cannot undo a restore.")),
             more: None,
         };
         let view = cx.weak_entity();
@@ -185,11 +180,11 @@ impl BackupView {
     fn restore(&mut self, approval: Approval, cx: &mut Context<Self>) {
         let (Some(tools), Some(chosen)) = (self.tools.clone(), self.chosen.clone()) else { return };
         let (server, existing) = (self.server.clone(), self.existing);
-        self.work("Restoring", cx, move |progress| {
+        self.work(tr!("Restoring"), cx, move |progress| {
             let tool = tools.restore.as_ref().map_err(|missing| anyhow::anyhow!(missing.clone()))?;
             let password = tools.password.as_deref();
             chosen.restore(tool, &tools.login, password, existing, approval, &server, progress)?;
-            Ok(format!("Restored into {}", tools.login.database))
+            Ok(tr!("Restored into %{database}", database = tools.login.database))
         });
     }
 
@@ -205,20 +200,20 @@ impl BackupView {
                     Button::new("back-up")
                         .outline()
                         .small()
-                        .label(format!("Back up {}", tools.login.database))
+                        .label(tr!("Back up %{database}", database = tools.login.database))
                         .disabled(self.is_running())
                         .on_click(cx.listener(|view, _, window, cx| view.choose_backup_path(window, cx))),
                 )
                 .child(div().text_sm().text_color(muted).child(tool.path.display().to_string()))
                 .into_any_element(),
         };
-        v_flex().gap_2().child(heading("Backup", cx)).child(content)
+        v_flex().gap_2().child(heading(tr!("Backup"), cx)).child(content)
     }
 
     fn render_restore(&self, tools: &Tools, cx: &mut Context<Self>) -> Div {
-        let part = v_flex().gap_2().child(heading("Restore", cx));
+        let part = v_flex().gap_2().child(heading(tr!("Restore"), cx));
         if self.server.engine() != Engine::Postgres {
-            let hint = "This backup is a file of SQL, so Run SQL file restores it.";
+            let hint = tr!("This backup is a file of SQL, so Run SQL file restores it.");
             return part.child(div().text_sm().child(hint));
         }
         if let Err(missing) = &tools.restore {
@@ -227,7 +222,7 @@ impl BackupView {
         let choose = Button::new("choose-backup")
             .outline()
             .small()
-            .label("Choose a backup")
+            .label(tr!("Choose a backup"))
             .disabled(self.is_running())
             .on_click(cx.listener(|_, _, window, cx| {
                 choose_file(window, cx, |view, path, _, cx| view.open_backup(path, cx));
@@ -235,7 +230,7 @@ impl BackupView {
         let Some(chosen) = &self.chosen else { return part.child(h_flex().child(choose)) };
         let facts = format!("{}, {}", self.chosen_name, readable_size(chosen.size));
         let replaces = Checkbox::new("replace-existing")
-            .label("Drop the tables of the backup first when they exist here")
+            .label(tr!("Drop the tables of the backup first when they exist here"))
             .checked(self.existing == Existing::Replace)
             .on_click(cx.listener(|view, checked: &bool, _, cx| {
                 view.existing = if *checked { Existing::Replace } else { Existing::Keep };
@@ -244,7 +239,7 @@ impl BackupView {
         let review = Button::new("review-restore")
             .primary()
             .small()
-            .label("Review")
+            .label(tr!("Review"))
             .disabled(self.is_running())
             .on_click(cx.listener(|view, _, window, cx| view.review_restore(window, cx)));
         part.child(h_flex().gap_3().child(choose).child(div().text_sm().child(facts)))
@@ -262,9 +257,9 @@ impl BackupView {
             Work::Running { what, progress, .. } => {
                 let written = progress.bytes_read.load(Ordering::Relaxed);
                 let label =
-                    if written > 0 { format!("{what} {}", readable_size(written)) } else { (*what).into() };
+                    if written > 0 { format!("{what} {}", readable_size(written)) } else { what.clone() };
                 let stopping = progress.clone();
-                let stop = Button::new("stop-backup").outline().small().label("Stop");
+                let stop = Button::new("stop-backup").outline().small().label(tr!("Stop"));
                 let stop = stop.on_click(move |_, _, _| stopping.stop());
                 render_progress(label, 0, None, stop, cx).p_0().into_any_element()
             }

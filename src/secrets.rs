@@ -78,8 +78,8 @@ pub fn is_secret_option(name: &str) -> bool {
 /// Takes everything secret out of a URL. A text that is no URL has nothing that can be taken out, so it fails.
 pub fn split_url(url: &str) -> Result<(String, Credentials)> {
     // The parser's error does not repeat the text.
-    let mut url = Url::parse(url).context("This is not a valid connection URL")?;
-    let refused = |()| anyhow::anyhow!("This is not a valid connection URL");
+    let mut url = Url::parse(url).context(said!("This is not a valid connection URL"))?;
+    let refused = |()| anyhow::anyhow!(said!("This is not a valid connection URL"));
     let password = url.password().filter(|password| !password.is_empty()).map(percent_decode);
     if url.password().is_some() {
         url.set_password(None).map_err(refused)?;
@@ -107,7 +107,7 @@ pub fn is_in_url(url: &str) -> bool {
 
 /// The URL for the driver, with the secret options back in it. The password goes to the driver apart.
 pub fn url_for_driver(url: &str, credentials: &Credentials) -> Result<Secret> {
-    let mut url = Url::parse(url).context("This is not a valid connection URL")?;
+    let mut url = Url::parse(url).context(said!("This is not a valid connection URL"))?;
     for (name, value) in &credentials.options {
         url.query_pairs_mut().append_pair(name, value.expose());
     }
@@ -121,8 +121,8 @@ pub struct NeedsEncryption;
 impl fmt::Display for NeedsEncryption {
     fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
         formatter.write_str(
-            "The password was not sent, because this server is on another computer and the connection does not \
-             require TLS. Require TLS, use a tunnel, or allow this for the connection",
+            &tr!("The password was not sent, because this server is on another computer and the connection does not \
+             require TLS. Require TLS, use a tunnel, or allow this for the connection"),
         )
     }
 }
@@ -260,10 +260,10 @@ pub fn load(connection: &Connection) -> Result<Credentials> {
         return Ok(credentials);
     };
     if !SavedServer::of(connection).is_some_and(|now| item.server.allows(&now)) {
-        bail!(
+        bail!(said!(
             "The saved password belongs to another server or needs TLS, so it was not sent. Edit the connection \
              and type the password again"
-        );
+        ));
     }
     Ok(item.into_credentials())
 }
@@ -278,7 +278,7 @@ pub fn save(connection: &Connection, credentials: &Credentials) -> Result<()> {
     }
     let options = credentials.options.iter();
     let item = Item {
-        server: SavedServer::of(connection).context("This is not a valid connection URL")?,
+        server: SavedServer::of(connection).context(said!("This is not a valid connection URL"))?,
         password: credentials.password.as_ref().map(|password| password.expose().to_owned()),
         options: options.map(|(name, value)| (name.clone(), value.expose().to_owned())).collect(),
     };
@@ -301,8 +301,9 @@ fn has_none(connection: &Connection) -> bool {
 fn parse_item(content: &Secret) -> Result<Option<Item>> {
     let Some(item) = content.expose().strip_prefix(ITEM_MARK) else { return Ok(None) };
     // The parser's error could repeat a part of it.
-    let item = serde_json::from_str(item)
-        .map_err(|_| anyhow::anyhow!("The entry in the {SECRET_STORE} is damaged"))?;
+    let item = serde_json::from_str(item).map_err(|_| {
+        anyhow::anyhow!(said!("The entry in the %{store} is damaged", store = tr!(SECRET_STORE)))
+    })?;
     Ok(Some(item))
 }
 
@@ -318,7 +319,8 @@ pub fn read_item(name: &str) -> Result<Option<Secret>> {
     if let Some(items) = &*in_memory() {
         return Ok(items.get(name).cloned());
     }
-    keychain::read(name).with_context(|| format!("Could not read the password from the {SECRET_STORE}"))
+    keychain::read(name)
+        .with_context(|| said!("Could not read the password from the %{store}", store = tr!(SECRET_STORE)))
 }
 
 pub fn write_item(name: &str, secret: &Secret) -> Result<()> {
@@ -327,7 +329,8 @@ pub fn write_item(name: &str, secret: &Secret) -> Result<()> {
         items.insert(name.to_owned(), secret.clone());
         return Ok(());
     }
-    keychain::write(name, secret).with_context(|| format!("Could not save it in the {SECRET_STORE}"))
+    keychain::write(name, secret)
+        .with_context(|| said!("Could not save it in the %{store}", store = tr!(SECRET_STORE)))
 }
 
 pub fn delete_item(name: &str) -> Result<()> {
@@ -336,7 +339,8 @@ pub fn delete_item(name: &str) -> Result<()> {
         items.remove(name);
         return Ok(());
     }
-    keychain::delete(name).with_context(|| format!("Could not delete it from the {SECRET_STORE}"))
+    keychain::delete(name)
+        .with_context(|| said!("Could not delete it from the %{store}", store = tr!(SECRET_STORE)))
 }
 
 #[cfg(not(windows))]
@@ -421,9 +425,11 @@ mod keychain {
 /// Some of them carry the bytes of the password, so the error itself is never shown or kept.
 fn explain(error: &keyring::Error) -> String {
     match error {
-        keyring::Error::BadEncoding(_) | keyring::Error::BadDataFormat(..) => "it is not text".to_owned(),
+        keyring::Error::BadEncoding(_) | keyring::Error::BadDataFormat(..) => {
+            tr!("it is not text")
+        }
         keyring::Error::NoStorageAccess(cause) | keyring::Error::PlatformFailure(cause) => cause.to_string(),
-        _ => "the system refused".to_owned(),
+        _ => tr!("the system refused"),
     }
 }
 

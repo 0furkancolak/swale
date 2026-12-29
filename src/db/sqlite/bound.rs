@@ -31,7 +31,10 @@ impl Sqlite {
             };
             run().map_err(|error| {
                 if is_late() {
-                    anyhow!("The statement took longer than {} seconds", time_limit().as_secs())
+                    anyhow!(said!(
+                        "The statement took longer than %{seconds} seconds",
+                        seconds = time_limit().as_secs()
+                    ))
                 } else {
                     describe(error)
                 }

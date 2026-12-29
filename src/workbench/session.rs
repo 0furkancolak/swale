@@ -137,7 +137,7 @@ impl SessionFile {
         let content = files::read(&self.file)?;
         content.map_or_else(
             || Ok(Session::default()),
-            |content| serde_json::from_str(&content).context("The last session could not be read"),
+            |content| serde_json::from_str(&content).context(said!("The last session could not be read")),
         )
     }
 

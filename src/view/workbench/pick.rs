@@ -28,8 +28,8 @@ type Footer = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
 
 pub struct PickList<T> {
     pub items: Vec<Rc<T>>,
-    pub placeholder: &'static str,
-    pub nothing: &'static str,
+    pub placeholder: String,
+    pub nothing: String,
     pub search: Search<T>,
     pub describe: Describe<T>,
     pub on_choose: OnChoose<T>,
@@ -48,8 +48,8 @@ impl<T: 'static> PickList<T> {
     ) -> Self {
         Self {
             items: items.into_iter().map(Rc::new).collect(),
-            placeholder: "Search",
-            nothing: "Nothing found",
+            placeholder: tr!("Search"),
+            nothing: tr!("Nothing found"),
             search: Box::new(search),
             describe: Box::new(describe),
             on_choose: Rc::new(on_choose),
@@ -80,15 +80,15 @@ impl<T: 'static> Render for PickList<T> {
             self.items.iter().filter(|item| (self.search)(item, &text)).take(MAX_SHOWN).cloned().collect();
         let rows: Vec<CommandItem> = found.iter().map(|item| row((self.describe)(item))).collect();
         let on_choose = self.on_choose.clone();
-        let nothing = if self.items.is_empty() { self.nothing } else { "Nothing found" };
+        let nothing = if self.items.is_empty() { self.nothing.clone() } else { tr!("Nothing found") };
         let command = Command::new(&self.state)
             .bordered(false)
-            .placeholder(self.placeholder)
+            .placeholder(self.placeholder.clone())
             .filterable(false)
             .items(rows)
             .max_h(px(420.))
             .empty(move |_, _, cx| {
-                div().p_4().text_sm().text_color(cx.theme().muted_foreground).child(nothing)
+                div().p_4().text_sm().text_color(cx.theme().muted_foreground).child(nothing.clone())
             })
             .on_query(cx.listener(|_, _: &str, _, cx| cx.notify()))
             .on_confirm(move |chosen, window, cx| {

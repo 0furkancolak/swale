@@ -104,18 +104,23 @@ impl QueryFiles {
             .ghost()
             .xsmall()
             .icon(IconName::Ellipsis)
-            .tooltip("Rename or delete")
+            .tooltip(tr!("Rename or delete"))
             .dropdown_menu({
                 let (files, name) = (cx.entity(), name.clone());
                 move |menu, _, _| {
                     let (renamed, deleted) = ((files.clone(), name.clone()), (files.clone(), name.clone()));
-                    menu.item(PopupMenuItem::new("Rename…").on_click(move |_, window, cx| {
+                    menu.item(PopupMenuItem::new(tr!("Rename…")).on_click(move |_, window, cx| {
                         let (files, from) = renamed.clone();
-                        ask_for_name("Rename query", "Rename", from.clone(), window, cx, move |to, cx| {
-                            files.update(cx, |files, cx| files.rename(&from, to, cx))
-                        });
+                        ask_for_name(
+                            tr!("Rename query"),
+                            tr!("Rename"),
+                            from.clone(),
+                            window,
+                            cx,
+                            move |to, cx| files.update(cx, |files, cx| files.rename(&from, to, cx)),
+                        );
                     }))
-                    .item(PopupMenuItem::new("Delete…").on_click(
+                    .item(PopupMenuItem::new(tr!("Delete…")).on_click(
                         move |_, window, cx| {
                             let (files, name) = deleted.clone();
                             confirm_deleting(name, files, window, cx);
@@ -163,8 +168,10 @@ impl Render for QueryFiles {
                 .gap_2()
                 .text_sm()
                 .bg(cx.theme().list_active)
-                .child(div().flex_1().min_w_0().truncate().child(format!("Query {}", self.number)))
-                .child(div().text_xs().text_color(theme::faint()).child("Not saved"));
+                .child(
+                    div().flex_1().min_w_0().truncate().child(tr!("Query %{number}", number = self.number)),
+                )
+                .child(div().text_xs().text_color(theme::faint()).child(tr!("Not saved")));
             rows.push(unsaved.into_any_element());
         }
         let mut last_folder = "";
@@ -179,7 +186,7 @@ impl Render for QueryFiles {
         }
         let hint = match &self.error {
             Some(error) => Some(error.clone()),
-            None if self.names.is_empty() => Some("Queries that you save are listed here.".into()),
+            None if self.names.is_empty() => Some(tr!("Queries that you save are listed here.")),
             None => None,
         };
         let hint = hint.map(|hint| div().p_3().text_sm().text_color(cx.theme().muted_foreground).child(hint));
@@ -187,19 +194,19 @@ impl Render for QueryFiles {
             .ghost()
             .small()
             .icon(IconName::Plus)
-            .tooltip("New query")
+            .tooltip(tr!("New query"))
             .on_click(cx.listener(|_, _, _, cx| cx.emit(FileEvent::New)));
         let hide = Button::new("hide-query-files")
             .ghost()
             .small()
             .icon(IconName::Close)
-            .tooltip("Hide")
+            .tooltip(tr!("Hide"))
             .on_click(|_, window, cx| settings::change(|all| all.shows_query_files = false, window, cx));
         v_flex()
             .id("query-files")
             .test_support()
             .size_full()
-            .child(bar(cx).child(div().flex_1().child("Query files")).child(add).child(hide))
+            .child(bar(cx).child(div().flex_1().child(tr!("Query files"))).child(add).child(hide))
             .child(
                 div()
                     .flex_1()
@@ -211,14 +218,14 @@ impl Render for QueryFiles {
 
 /// `keep` says why a name does not do, and the dialog stays open.
 pub fn ask_for_name(
-    title: &'static str,
-    button: &'static str,
+    title: String,
+    button: String,
     name: String,
     window: &mut Window,
     cx: &mut App,
     keep: impl Fn(&str, &mut App) -> Result<()> + 'static,
 ) {
-    let field = cx.new(|cx| InputState::new(window, cx).placeholder("Folder/Name").default_value(name));
+    let field = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Folder/Name")).default_value(name));
     let error = cx.new(|_| String::new());
     let needs_focus = std::cell::Cell::new(true);
     let keep = Rc::new(keep);
@@ -229,12 +236,12 @@ pub fn ask_for_name(
         let (keep, typed, shown_error) = (keep.clone(), field.clone(), error.clone());
         let error_line = Some(error.read(cx).clone()).filter(|error| !error.is_empty());
         let error_line = error_line.map(|error| div().text_sm().text_color(cx.theme().danger).child(error));
-        let field = Input::new(&field).id("query-name").aria_label("Name");
+        let field = Input::new(&field).id("query-name").aria_label(tr!("Name"));
         dialog
-            .title(title)
+            .title(title.clone())
             .w(px(420.))
             .child(v_flex().gap_2().child(field).children(error_line))
-            .footer(dialog_button("save-query", button))
+            .footer(dialog_button("save-query", button.clone()))
             .on_ok(move |_, _, cx| {
                 let name = typed.read(cx).value().trim().to_owned();
                 let Err(problem) = keep(&name, cx) else { return true };
@@ -251,10 +258,10 @@ pub fn confirm_deleting(name: String, files: Entity<QueryFiles>, window: &mut Wi
     window.open_alert_dialog(cx, move |alert, _, _| {
         let (deleted, files) = (name.clone(), files.clone());
         alert
-            .title(format!("Delete {name}?"))
-            .description("The file is deleted too.")
+            .title(tr!("Delete %{name}?", name))
+            .description(tr!("The file is deleted too."))
             .show_cancel(true)
-            .ok_text("Delete")
+            .ok_text(tr!("Delete"))
             .ok_variant(ButtonVariant::Danger)
             .on_ok(move |_, window, cx| {
                 files.update(cx, |files, cx| {

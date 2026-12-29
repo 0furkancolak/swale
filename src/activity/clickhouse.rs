@@ -31,12 +31,15 @@ pub async fn read(server: &Server) -> Result<Activity> {
     let counter = |name: &str| counters.get(name).copied().unwrap_or(0);
     let mut figures = vec![
         // One of them is this question.
-        Figure::new("Running queries", counter("Query").saturating_sub(1)),
-        Figure::new("Native connections", counter("TCPConnection")),
-        Figure::new("HTTP connections", counter("HTTPConnection")),
+        Figure::new(tr!("Running queries"), counter("Query").saturating_sub(1)),
+        Figure::new(tr!("Native connections"), counter("TCPConnection")),
+        Figure::new(tr!("HTTP connections"), counter("HTTPConnection")),
     ];
     // Few servers use these, so they show only when there is something to see.
-    let rare = [("MySQL connections", "MySQLConnection"), ("PostgreSQL connections", "PostgreSQLConnection")];
+    let rare = [
+        (tr!("MySQL connections"), "MySQLConnection"),
+        (tr!("PostgreSQL connections"), "PostgreSQLConnection"),
+    ];
     let rare = rare.map(|(label, metric)| (label, counter(metric)));
     figures.extend(
         rare.into_iter().filter(|(_, count)| *count > 0).map(|(label, count)| Figure::new(label, count)),

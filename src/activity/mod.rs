@@ -42,7 +42,7 @@ pub struct PoolerActivity {
 /// One number of the overview.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Figure {
-    pub label: &'static str,
+    pub label: String,
     pub value: String,
     pub is_alarming: bool,
 }
@@ -139,11 +139,10 @@ impl Monitor {
                     PoolerConsole::Open(console) => {
                         activity.pooler = Some(pgbouncer::read(&console.ask().await?)?);
                     }
-                    PoolerConsole::Refused => activity.notes.push(
+                    PoolerConsole::Refused => activity.notes.push(tr!(
                         "This connection goes through PgBouncer, but this login may not read its pools. \
                          PgBouncer allows it to users in stats_users."
-                            .into(),
-                    ),
+                    )),
                     PoolerConsole::Missing => {}
                 }
                 Ok(activity)
@@ -151,7 +150,7 @@ impl Monitor {
             Server::MySql(_) => mysql::read(&self.server).await,
             Server::ClickHouse(_) => clickhouse::read(&self.server).await,
             Server::Redis(server) => redis::read(server).await,
-            _ => bail!("{} has no sessions to show", self.server.engine().label()),
+            _ => bail!(said!("%{engine} has no sessions to show", engine = self.server.engine().label())),
         }
     }
 
@@ -177,8 +176,8 @@ impl Monitor {
     /// a server can name a single query.
     pub async fn end(&self, ending: Ending, session: &Session, approval: Approval) -> Result<()> {
         let is_gone = || match ending {
-            Ending::Query => anyhow!("That query had already finished"),
-            Ending::Session => anyhow!("That session had already ended"),
+            Ending::Query => anyhow!(said!("That query had already finished")),
+            Ending::Session => anyhow!(said!("That session had already ended")),
         };
         // A number can belong to a newer session by now.
         let activity = self.read().await?;
@@ -195,24 +194,31 @@ impl Monitor {
 }
 
 impl Figure {
-    fn new(label: &'static str, value: impl ToString) -> Self {
+    fn new(label: String, value: impl ToString) -> Self {
         Self { label, value: value.to_string(), is_alarming: false }
     }
 
     /// Something that should be zero.
-    fn unwanted(label: &'static str, count: u64) -> Self {
+    fn unwanted(label: String, count: u64) -> Self {
         Self { is_alarming: count > 0, ..Self::new(label, count) }
     }
 
     /// Stands out when little is left.
-    fn used(label: &'static str, used: u64, limit: u64) -> Self {
-        Self { is_alarming: used * 10 >= limit * 9, ..Self::new(label, format!("{used} of {limit}")) }
+    fn used(label: String, used: u64, limit: u64) -> Self {
+        Self {
+            is_alarming: used * 10 >= limit * 9,
+            ..Self::new(label, tr!("%{used} of %{allowed}", used, allowed = limit))
+        }
     }
 }
 
 fn hidden_sessions_note(count: u64) -> String {
-    let sessions = if count == 1 { "session is" } else { "sessions are" };
-    format!("{count} more {sessions} not listed, because this login may not see what others do.")
+    counted!(
+        count,
+        "%{count} more session is not listed, because this login may not see what others do.",
+        "%{count} more sessions are not listed, because this login may not see what others do.",
+        count
+    )
 }
 
 /// Reads the values of one row by the names of their columns, which stay the same when a version adds some.
@@ -237,8 +243,8 @@ impl Values<'_> {
     }
 
     fn number(&self, column: &str) -> Result<u64> {
-        let value = self.optional(column).with_context(|| format!("The server left out {column}"))?;
-        value.parse().with_context(|| format!("The server sent {value} for {column}"))
+        let value = self.optional(column).with_context(|| said!("The server left out %{column}", column))?;
+        value.parse().with_context(|| said!("The server sent %{value} for %{column}", value, column))
     }
 
     /// None for NULL, and for the negative times some servers report.

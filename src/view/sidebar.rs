@@ -175,7 +175,7 @@ impl Builder<'_> {
             return None;
         }
         let count = databases.len();
-        let label = if count == 1 { "1 empty database".into() } else { format!("{count} empty databases") };
+        let label = if count == 1 { tr!("1 empty database") } else { tr!("%{count} empty databases", count) };
         let folder = self.add(id, label, &first.name, Node::EmptyDatabases);
         Some(folder.folder(true).expanded(is_open).children(items))
     }
@@ -204,7 +204,7 @@ impl Builder<'_> {
             && !self.is_searching()
         {
             let node = Node::Failure { error: error.clone().into() };
-            items.push(self.add(row_id(&["failure", name]), "Could not connect. Try again", name, node));
+            items.push(self.add(row_id(&["failure", name]), tr!("Could not connect. Try again"), name, node));
         }
         if let Some(contents) = &database.contents {
             items.extend(self.contents(name, contents));
@@ -240,7 +240,9 @@ impl Builder<'_> {
             items.extend(self.system_schemas(database, system, contents));
         }
         if items.is_empty() && !self.is_searching() {
-            items.push(self.add(row_id(&["empty", database]), "Empty", database, Node::Hint).disabled(true));
+            items.push(
+                self.add(row_id(&["empty", database]), tr!("Empty"), database, Node::Hint).disabled(true),
+            );
         }
         if let Err(error) = &contents.object_counts
             && !self.is_searching()
@@ -248,7 +250,7 @@ impl Builder<'_> {
             let node = Node::Failure { error: error.clone().into() };
             items.push(self.add(
                 row_id(&["uncounted", database]),
-                "Functions could not be listed",
+                tr!("Functions could not be listed"),
                 database,
                 node,
             ));
@@ -296,7 +298,7 @@ impl Builder<'_> {
                 }
             }
             if is_open && children.is_empty() && !self.is_searching() {
-                let hint = self.add(row_id(&["empty", database, schema]), "Empty", database, Node::Hint);
+                let hint = self.add(row_id(&["empty", database, schema]), tr!("Empty"), database, Node::Hint);
                 children.push(hint.disabled(true));
             }
             items.extend(self.schema(database, schema, is_open, children));
@@ -339,7 +341,7 @@ impl Builder<'_> {
             ColumnList::Failed(error) => {
                 let node = Node::Failure { error: error.clone().into() };
                 let id = row_id(&["failure", relation_id]);
-                vec![self.add(id, "Could not be listed. Try again", database, node)]
+                vec![self.add(id, tr!("Could not be listed. Try again"), database, node)]
             }
             ColumnList::Loaded(table) => {
                 let columns = table.columns.iter().map(|column| {
@@ -373,7 +375,7 @@ impl Builder<'_> {
         // While searching, how many were found says more than how many there are.
         let count = if self.is_searching() { children.len() as u64 } else { count };
         let is_loading = matches!(list, Some(ObjectList::Loading { .. }));
-        let folder = self.add(id, objects_label(kind), database, Node::Objects { count, is_loading });
+        let folder = self.add(id, tr!(objects_label(kind)), database, Node::Objects { count, is_loading });
         Some(folder.folder(true).expanded(is_open).children(children))
     }
 
@@ -384,7 +386,7 @@ impl Builder<'_> {
             ObjectList::Failed(error) => {
                 let node = Node::Failure { error: error.clone().into() };
                 let id = row_id(&["failure", folder_id]);
-                vec![self.add(id, "Could not be listed. Try again", database, node)]
+                vec![self.add(id, tr!("Could not be listed. Try again"), database, node)]
             }
             ObjectList::Loaded(objects) => {
                 let mut items = Vec::new();
@@ -404,11 +406,12 @@ pub fn is_view(kind: RelationKind) -> bool {
     matches!(kind, RelationKind::View | RelationKind::MaterializedView)
 }
 
+/// In English, because it names the row too.
 fn objects_label(kind: ObjectKind) -> &'static str {
     match kind {
-        ObjectKind::Function => "Functions",
-        ObjectKind::Sequence => "Sequences",
-        ObjectKind::Type => "Types",
+        ObjectKind::Function => phrase!("Functions"),
+        ObjectKind::Sequence => phrase!("Sequences"),
+        ObjectKind::Type => phrase!("Types"),
     }
 }
 
@@ -424,14 +427,14 @@ pub fn relation_icon(kind: RelationKind) -> IconName {
     }
 }
 
-pub fn relation_label(kind: RelationKind) -> &'static str {
+pub fn relation_label(kind: RelationKind) -> String {
     match kind {
-        RelationKind::View => "view",
-        RelationKind::MaterializedView => "materialized view",
-        RelationKind::ForeignTable => "foreign table",
-        RelationKind::Collection => "collection",
-        RelationKind::Keys => "keys",
-        _ => "table",
+        RelationKind::View => tr!("view"),
+        RelationKind::MaterializedView => tr!("materialized view"),
+        RelationKind::ForeignTable => tr!("foreign table"),
+        RelationKind::Collection => tr!("collection"),
+        RelationKind::Keys => tr!("keys"),
+        _ => tr!("table"),
     }
 }
 
@@ -443,11 +446,11 @@ pub fn object_icon(kind: ObjectKind) -> IconName {
     }
 }
 
-pub fn object_label(kind: ObjectKind) -> &'static str {
+pub fn object_label(kind: ObjectKind) -> String {
     match kind {
-        ObjectKind::Function => "function",
-        ObjectKind::Sequence => "sequence",
-        ObjectKind::Type => "type",
+        ObjectKind::Function => tr!("function"),
+        ObjectKind::Sequence => tr!("sequence"),
+        ObjectKind::Type => tr!("type"),
     }
 }
 
@@ -477,13 +480,13 @@ pub fn render_row(
     let mut is_busy = false;
     let mut problem = None;
     let mut icons = Vec::new();
-    let mut kind = "";
+    let mut kind = String::new();
     match &row.node {
         Node::Database { is_connecting, error } => {
             is_busy = *is_connecting;
             problem = error.clone();
             icons = vec![chevron().into_any_element(), icon(IconName::Database).into_any_element()];
-            kind = "database";
+            kind = tr!("database");
         }
         Node::EmptyDatabases => {
             color = muted;
@@ -491,7 +494,7 @@ pub fn render_row(
         }
         Node::Schema { .. } => {
             icons = vec![chevron().into_any_element()];
-            kind = "schema";
+            kind = tr!("schema");
         }
         Node::Objects { count, is_loading } => {
             color = muted;
@@ -521,7 +524,7 @@ pub fn render_row(
         Node::Column { data_type, .. } => {
             color = muted;
             detail = data_type.clone();
-            kind = "column";
+            kind = tr!("column");
         }
         Node::Object(object) => {
             icons = vec![icon(object_icon(object.kind)).into_any_element()];

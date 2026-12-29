@@ -114,7 +114,7 @@ impl ClaudeReach {
 impl Render for ClaudeReach {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let border = cx.theme().border;
-        let row = |name: &'static str| {
+        let row = |name: String| {
             h_flex()
                 .min_h_11()
                 .justify_between()
@@ -127,7 +127,7 @@ impl Render for ClaudeReach {
         let muted = cx.theme().muted_foreground;
         let state = match &self.state {
             State::Checking => Spinner::new().small().into_any_element(),
-            State::Works => Label::new("Ready").text_color(muted).into_any_element(),
+            State::Works => Label::new(tr!("Ready")).text_color(muted).into_any_element(),
             State::Problem(problem) => {
                 let problem = Label::new(problem.clone()).id("claude-problem").selectable(true);
                 div().min_w_0().flex_1().py_2().child(problem).into_any_element()
@@ -138,27 +138,31 @@ impl Render for ClaudeReach {
             Reach::ApiKey => None,
         };
         let program = agent.map(|agent| {
-            let path = agent.path().map_or_else(|| "None found".into(), |path| path.display().to_string());
+            let path = agent.path().map_or_else(|| tr!("None found"), |path| path.display().to_string());
             let choose =
-                Button::new("choose-claude").outline().small().label("Choose file…").on_click(
+                Button::new("choose-claude").outline().small().label(tr!("Choose file…")).on_click(
                     cx.listener(move |reach, _, window, cx| reach.choose_program(agent, window, cx)),
                 );
             let path = Label::new(path).text_color(muted).flex_1().min_w_0().truncate();
-            row("Program").child(path).child(choose)
+            row(tr!("Program")).child(path).child(choose)
         });
         // Also while the program is used, so a key that is no longer needed does not stay behind.
         let key = self.has_key.then(|| {
             let remove = Button::new("remove-claude-key")
                 .outline()
                 .small()
-                .label("Remove")
+                .label(tr!("Remove"))
                 .on_click(cx.listener(|reach, _, window, cx| reach.remove_key(window, cx)));
-            row(if cfg!(windows) { "API key in the Credential Manager" } else { "API key in the keychain" })
-                .child(remove)
+            row(if cfg!(windows) {
+                tr!("API key in the Credential Manager")
+            } else {
+                tr!("API key in the keychain")
+            })
+            .child(remove)
         });
         v_flex()
-            .child(row("Ask").child(self.reach_menu(cx)))
-            .child(row("State").child(state))
+            .child(row(tr!("Ask")).child(self.reach_menu(cx)))
+            .child(row(tr!("State")).child(state))
             .children(program)
             .children(key)
     }

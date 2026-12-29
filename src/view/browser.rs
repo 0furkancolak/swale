@@ -101,17 +101,17 @@ impl Tool {
         Self::Transfer,
     ];
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::Overview => "Overview",
-            Self::Query => "New query",
-            Self::Diagram => "Diagram",
-            Self::Health => "Health",
-            Self::Changes => "Changes",
-            Self::Activity => "Activity",
-            Self::SlowQueries => "Slow queries",
-            Self::Manage => "Manage",
-            Self::Transfer => "Import and backup",
+            Self::Overview => tr!("Overview"),
+            Self::Query => tr!("New query"),
+            Self::Diagram => tr!("Diagram"),
+            Self::Health => tr!("Health"),
+            Self::Changes => tr!("Changes"),
+            Self::Activity => tr!("Activity"),
+            Self::SlowQueries => tr!("Slow queries"),
+            Self::Manage => tr!("Manage"),
+            Self::Transfer => tr!("Import and backup"),
         }
     }
 
@@ -1019,28 +1019,27 @@ impl Browser {
     fn build_row_menu(&self, row_id: SharedString, menu: PopupMenu, cx: &mut Context<Self>) -> PopupMenu {
         let Some(Row { database, node }) = self.rows.get(&row_id).cloned() else { return menu };
         let browser = cx.entity().downgrade();
-        let item =
-            |label: &'static str, action: fn(&mut Self, &SharedString, &mut Window, &mut Context<Self>)| {
-                let (browser, row_id) = (browser.clone(), row_id.clone());
-                PopupMenuItem::new(label).on_click(move |_, window, cx| {
-                    _ = browser.update(cx, |browser, cx| action(browser, &row_id, window, cx));
-                })
-            };
-        let copy = |label: &'static str, text: String| {
+        let item = |label: String, action: fn(&mut Self, &SharedString, &mut Window, &mut Context<Self>)| {
+            let (browser, row_id) = (browser.clone(), row_id.clone());
+            PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                _ = browser.update(cx, |browser, cx| action(browser, &row_id, window, cx));
+            })
+        };
+        let copy = |label: String, text: String| {
             PopupMenuItem::new(label)
                 .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())))
         };
         let engine = self.database(&database).and_then(|database| database.server.as_ref());
         let engine = engine.map(|server| server.engine());
         let menu = match &node {
-            Node::Failure { error } => return menu.item(copy("Copy error", error.to_string())),
+            Node::Failure { error } => return menu.item(copy(tr!("Copy error"), error.to_string())),
             Node::Hint => return menu,
             Node::Column { .. } => {
                 let name = row_id.rsplit('\u{1f}').next().unwrap_or_default();
-                return menu.item(copy("Copy name", name.to_owned()));
+                return menu.item(copy(tr!("Copy name"), name.to_owned()));
             }
             Node::Relation(relation) => {
-                let mut menu = menu.item(item("Open", |browser, row_id, window, cx| {
+                let mut menu = menu.item(item(tr!("Open"), |browser, row_id, window, cx| {
                     browser.open_side(row_id, Side::Data, window, cx);
                 }));
                 let select = engine.and_then(|engine| details::select_statement(engine, relation));
@@ -1048,34 +1047,34 @@ impl Browser {
                 let has_statement = engine.is_some_and(details::has_statement);
                 let is_open = self.toggled.get(&row_id).copied().unwrap_or(false);
                 menu = menu.item(item(
-                    if is_open { "Hide columns" } else { "Show columns" },
+                    if is_open { tr!("Hide columns") } else { tr!("Show columns") },
                     |browser, row_id, window, cx| browser.toggle_columns(row_id, window, cx),
                 ));
                 if has_structure {
-                    menu = menu.item(item("Open structure", |browser, row_id, window, cx| {
+                    menu = menu.item(item(tr!("Open structure"), |browser, row_id, window, cx| {
                         browser.open_side(row_id, Side::Structure, window, cx);
                     }));
                 }
-                menu = menu.separator().item(copy("Copy name", relation.name.clone()));
+                menu = menu.separator().item(copy(tr!("Copy name"), relation.name.clone()));
                 if let Some(select) = select {
-                    menu = menu.item(copy("Copy SELECT", select));
+                    menu = menu.item(copy(tr!("Copy SELECT"), select));
                 }
-                if has_statement { menu.item(item("Copy DDL", Self::copy_ddl)) } else { menu }
+                if has_statement { menu.item(item(tr!("Copy DDL"), Self::copy_ddl)) } else { menu }
             }
             Node::Object(object) => menu
-                .item(item("Open", |browser, row_id, window, cx| {
+                .item(item(tr!("Open"), |browser, row_id, window, cx| {
                     browser.open_row(row_id, window, cx);
                 }))
                 .separator()
-                .item(copy("Copy name", object.name.clone()))
-                .item(item("Copy DDL", Self::copy_ddl)),
-            Node::Database { .. } => menu.item(copy("Copy name", database.clone())),
-            Node::Schema { name } => menu.item(copy("Copy name", name.clone())),
+                .item(copy(tr!("Copy name"), object.name.clone()))
+                .item(item(tr!("Copy DDL"), Self::copy_ddl)),
+            Node::Database { .. } => menu.item(copy(tr!("Copy name"), database.clone())),
+            Node::Schema { name } => menu.item(copy(tr!("Copy name"), name.clone())),
             Node::Objects { .. } | Node::EmptyDatabases => menu,
         };
         let is_folder = matches!(node, Node::Objects { .. } | Node::EmptyDatabases);
         let menu = if is_folder { menu } else { menu.separator() };
-        menu.item(item("Reload", |browser, row_id, window, cx| {
+        menu.item(item(tr!("Reload"), |browser, row_id, window, cx| {
             if let Some(row) = browser.rows.get(row_id).cloned() {
                 browser.reload_database(&row.database, window, cx);
             }
@@ -1118,10 +1117,12 @@ impl Browser {
             let structure = structure.await;
             _ = cx.update(|window, cx| {
                 let notification = match structure {
-                    Ok(structure) if structure.statement.is_empty() => Notification::info("It has no DDL"),
+                    Ok(structure) if structure.statement.is_empty() => {
+                        Notification::info(tr!("It has no DDL"))
+                    }
                     Ok(structure) => {
                         cx.write_to_clipboard(ClipboardItem::new_string(structure.statement));
-                        Notification::info("DDL copied")
+                        Notification::info(tr!("DDL copied"))
                     }
                     Err(error) => Notification::error(format!("{error:#}")),
                 };
@@ -1168,14 +1169,14 @@ impl Browser {
             .text_sm()
             .text_color(muted)
             .child(Icon::new(IconName::Search).size_4())
-            .child(div().flex_1().text_left().child("Search"))
+            .child(div().flex_1().text_left().child(tr!("Search")))
             .children(key);
         let search = Button::new("search")
             .secondary()
             .flex_1()
             .h_7()
             .px_2()
-            .accessibility_label("Search")
+            .accessibility_label(tr!("Search"))
             .child(field)
             .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenPalette), cx));
         h_flex().flex_shrink_0().gap_1().child(search).child(self.render_pages_menu(cx))
@@ -1189,7 +1190,7 @@ impl Browser {
             .secondary()
             .size_7()
             .p_0()
-            .accessibility_label("Pages")
+            .accessibility_label(tr!("Pages"))
             .child(Icon::new(IconName::Menu).size_4().text_color(cx.theme().muted_foreground))
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
                 let browser = browser.clone();
@@ -1199,10 +1200,10 @@ impl Browser {
                             let count = div().text_xs().text_color(theme::number());
                             h_flex()
                                 .gap_2()
-                                .child("Health")
+                                .child(tr!("Health"))
                                 .child(count.child(group_thousands(problem_count as u64)))
                         })
-                        .accessibility_label("Health"),
+                        .accessibility_label(tr!("Health")),
                         _ => PopupMenuItem::new(tool.label()),
                     };
                     let item = match tool {
@@ -1234,12 +1235,12 @@ impl Browser {
         let title = match self.databases.as_slice() {
             _ if is_narrowed => self.narrowing.clone(),
             [only] if only.name.is_empty() => match engine.map(|engine| engine.tables_are_called().one) {
-                Some("collection") => "Collections".to_owned(),
-                Some("index") => "Indexes".to_owned(),
-                _ => "Tables".to_owned(),
+                Some("collection") => tr!("Collections"),
+                Some("index") => tr!("Indexes"),
+                _ => tr!("Tables"),
             },
             [only] => only.name.clone(),
-            _ => "Databases".to_owned(),
+            _ => tr!("Databases"),
         };
         let color = if is_narrowed { cx.theme().foreground } else { theme::faint() };
         let browser = cx.entity().downgrade();
@@ -1251,7 +1252,7 @@ impl Browser {
         let has_system_objects = server.is_some_and(|server| details::has_system_objects(server.engine()));
         // One button for one thing: a menu only where there is more to choose than loading again.
         let button = if is_narrowed {
-            let clear = Button::new("clear-narrowing").icon(IconName::X).tooltip("Show all");
+            let clear = Button::new("clear-narrowing").icon(IconName::X).tooltip(tr!("Show all"));
             let clear = clear.on_click(cx.listener(|browser, _, window, cx| {
                 browser.narrowing.clear();
                 browser.refresh_tree(cx);
@@ -1259,12 +1260,13 @@ impl Browser {
             }));
             clear.ghost().xsmall().into_any_element()
         } else if has_system_objects {
-            let more = Button::new("tree-menu").icon(IconName::Ellipsis).tooltip("More").ghost().xsmall();
+            let more =
+                Button::new("tree-menu").icon(IconName::Ellipsis).tooltip(tr!("More")).ghost().xsmall();
             more.text_color(theme::faint())
                 .dropdown_menu_with_anchor(Anchor::TopRight, menu.clone())
                 .into_any_element()
         } else {
-            let again = Button::new("load-again").icon(IconName::RefreshCw).tooltip("Load again");
+            let again = Button::new("load-again").icon(IconName::RefreshCw).tooltip(tr!("Load again"));
             again
                 .ghost()
                 .xsmall()
@@ -1287,19 +1289,19 @@ impl Browser {
     }
 
     fn build_heading_menu(&self, browser: WeakEntity<Self>, menu: PopupMenu) -> PopupMenu {
-        let item = |label: &'static str, run: fn(&mut Self, &mut Window, &mut Context<Self>)| {
+        let item = |label: String, run: fn(&mut Self, &mut Window, &mut Context<Self>)| {
             let browser = browser.clone();
             PopupMenuItem::new(label).on_click(move |_, window, cx| {
                 _ = browser.update(cx, |browser, cx| run(browser, window, cx));
             })
         };
-        let menu = menu.item(item("Load again", Self::reload).icon(IconName::RefreshCw));
+        let menu = menu.item(item(tr!("Load again"), Self::reload).icon(IconName::RefreshCw));
         let server = self.connected_server(&self.current);
         if !server.is_some_and(|server| details::has_system_objects(server.engine())) {
             return menu;
         }
         let is_shown = self.shows_system(&self.current);
-        menu.item(item("Show system objects", Self::toggle_system_objects).checked(is_shown))
+        menu.item(item(tr!("Show system objects"), Self::toggle_system_objects).checked(is_shown))
     }
 
     /// Whether the current database answers.
@@ -1309,13 +1311,14 @@ impl Browser {
         let is_connected = self.connected_server(&self.current).is_some();
         let answers_in = database.and_then(|database| database.answers_in);
         let (state, color): (String, Hsla) = match (progress, is_connected, answers_in) {
-            (Some(Progress::Connecting { .. }), ..) => ("Connecting".into(), theme::faint()),
-            (Some(Progress::Failed(_)), ..) => ("Not connected".into(), cx.theme().danger),
-            (_, true, Some(answer)) => {
-                (format!("Connected, {} ms", answer.as_millis().max(1)), cx.theme().link)
-            }
-            (_, true, None) => ("Connected".into(), cx.theme().link),
-            (_, false, _) => ("Not connected".into(), theme::faint()),
+            (Some(Progress::Connecting { .. }), ..) => (tr!("Connecting"), theme::faint()),
+            (Some(Progress::Failed(_)), ..) => (tr!("Not connected"), cx.theme().danger),
+            (_, true, Some(answer)) => (
+                tr!("Connected, %{milliseconds} ms", milliseconds = answer.as_millis().max(1)),
+                cx.theme().link,
+            ),
+            (_, true, None) => (tr!("Connected"), cx.theme().link),
+            (_, false, _) => (tr!("Not connected"), theme::faint()),
         };
         h_flex()
             .id("connection-state")
@@ -1332,7 +1335,7 @@ impl Browser {
                     .ghost()
                     .xsmall()
                     .icon(IconName::Settings)
-                    .tooltip("Settings")
+                    .tooltip(tr!("Settings"))
                     .on_click(|_, window, cx| open_settings(window, cx)),
             )
     }
@@ -1341,7 +1344,8 @@ impl Browser {
         // The tree stays while nothing is found, because it has the focus that the next key goes to.
         let hint = self.rows.is_empty().then(|| {
             let hint = div().absolute().top_0().px_2().py_1().text_sm();
-            hint.text_color(cx.theme().muted_foreground).child("Nothing found in the databases that are open")
+            hint.text_color(cx.theme().muted_foreground)
+                .child(tr!("Nothing found in the databases that are open"))
         });
         let rows = self.rows.clone();
         let current = self.current.clone();

@@ -93,7 +93,7 @@ impl<'a> Cutter<'a> {
                 self.take_while(|next| next != '\n');
             } else if self.rest().starts_with("/*") {
                 self.at += 2;
-                self.take_until("*/", "This comment is not closed with */")?;
+                self.take_until("*/", &tr!("This comment is not closed with */"))?;
             } else {
                 return Ok(());
             }
@@ -128,8 +128,8 @@ impl<'a> Cutter<'a> {
         self.take();
         Ok(match next {
             '\n' => Kind::NewLine,
-            '\'' => Kind::Text(self.short_text('\'', "This text is not closed with '")?),
-            '"' => Kind::Quoted(self.short_text('"', "This name is not closed with \"")?),
+            '\'' => Kind::Text(self.short_text('\'', &tr!("This text is not closed with '"))?),
+            '"' => Kind::Quoted(self.short_text('"', &tr!("This name is not closed with \""))?),
             '`' => Kind::Expression(self.expression()?),
             '#' => Kind::Color(format!("#{}", self.take_while(|next| next.is_ascii_hexdigit()))),
             sign => Kind::Sign(sign),
@@ -140,7 +140,7 @@ impl<'a> Cutter<'a> {
     fn expression(&mut self) -> Result<String, Problem> {
         let mut text = String::new();
         loop {
-            text.push_str(self.take_until("`", "This expression is not closed with `")?);
+            text.push_str(self.take_until("`", &tr!("This expression is not closed with `"))?);
             if self.peek() != Some('`') {
                 return Ok(text.trim().to_owned());
             }
@@ -186,7 +186,7 @@ impl<'a> Cutter<'a> {
         while !self.rest().starts_with("'''") {
             match self.take() {
                 None => {
-                    return Err(Problem { line, message: "This text is not closed with '''".to_owned() });
+                    return Err(Problem { line, message: tr!("This text is not closed with '''") });
                 }
                 Some('\\') => match self.take() {
                     // The line goes on.

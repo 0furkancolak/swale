@@ -87,7 +87,7 @@ impl<'a> Keeping<'a> {
     fn without_record(&self) -> Result<Proof<'a>> {
         match &self.way {
             KeepingWay::Nothing(accepted) => Ok(Proof::LossAccepted(accepted)),
-            KeepingWay::Record(_) => bail!(CannotBeKept::because("Its old state was not written down.")),
+            KeepingWay::Record(_) => bail!(CannotBeKept::because(tr!("Its old state was not written down."))),
         }
     }
 
@@ -204,9 +204,10 @@ impl<'a> Keeping<'a> {
         let Some(mut held) = before.held else { return self.without_record() };
         // The locked rows still match, and no others can by now, so the same number means the same rows.
         if hit_rows != held.own_rows {
-            bail!(CannotBeKept::because(format!(
-                "The statement hit {hit_rows} rows, and Swale had kept {}.",
-                held.own_rows
+            bail!(CannotBeKept::because(tr!(
+                "The statement hit %{hit_rows} rows, and Swale had kept %{own_rows}.",
+                hit_rows,
+                own_rows = held.own_rows
             )));
         }
         set_exact(session, true).await?;
@@ -250,7 +251,7 @@ impl<'a> Keeping<'a> {
         let object = match &structure {
             Structure::Dropped(dropped) => &dropped.object,
             Structure::Added(object) | Structure::FileTableAdded(object) => object,
-            _ => bail!("This is not about a whole table or database"),
+            _ => bail!(said!("This is not about a whole table or database")),
         };
         let names = match object {
             Object::Table { schema, name } => vec![TableName { schema: schema.clone(), name: name.clone() }],
@@ -265,7 +266,7 @@ impl<'a> Keeping<'a> {
 
     /// Puts the change into the list before anything happens. `never_happened` takes it out again.
     pub(super) fn announce(&self, renamed: Renamed) -> Result<()> {
-        let store = self.store().context("Nothing is kept")?;
+        let store = self.store().context(said!("Nothing is kept"))?;
         store.write_entry(&Entry { renamed: Some(renamed), ..self.entry.clone() })
     }
 
@@ -436,7 +437,7 @@ impl Held {
             for old in old_rows {
                 let key = kept.key_of(&old.cells).unwrap_or_default();
                 let Some(after) = now.remove(&key) else {
-                    let reason = format!("A row of {} got another key or went away.", kept.name);
+                    let reason = tr!("A row of %{kept} got another key or went away.", kept = kept.name);
                     bail!(CannotBeKept::because(reason));
                 };
                 if let Some(row) = KeptRow::of_update(table, old.kind, &kept, old.cells, &after) {
@@ -490,12 +491,12 @@ impl<'a> Pages<'a> {
         self.seen += rows.len() as u64;
         let Some(last) = rows.last() else {
             if self.seen != self.rows {
-                let reason = format!("Somebody else is changing {} at the moment.", self.kept.name);
+                let reason = tr!("Somebody else is changing %{kept} at the moment.", kept = self.kept.name);
                 bail!(CannotBeKept::because(reason));
             }
             return Ok(None);
         };
-        self.last_key = Some(self.kept.key_of(last).context("A key without a value")?);
+        self.last_key = Some(self.kept.key_of(last).context(said!("A key without a value"))?);
         Ok(Some(rows))
     }
 }
@@ -515,17 +516,18 @@ pub(super) async fn amount(
 ) -> Result<Amount> {
     let statement = effects::measure(session.dialect(), kept, condition);
     let measured = session.rows(&statement).await?;
-    let measured = measured.first().context("The server did not count the rows")?;
+    let measured = measured.first().context(said!("The server did not count the rows"))?;
     // A sum may come as a decimal number.
     let number = |index: usize| -> Result<u64> {
         let text = measured.get(index).and_then(Option::as_deref).unwrap_or("0");
         let whole = text.split('.').next().unwrap_or_default();
-        whole.parse().context("The server did not count the rows")
+        whole.parse().context(said!("The server did not count the rows"))
     };
     let amount = Amount { rows: number(0)?, bytes: number(1)?, largest: number(2)? };
     if amount.largest > MAX_ROW_BYTES {
         let largest = size(amount.largest);
-        let reason = format!("A row of {} has {largest}, more than Swale can keep.", kept.name);
+        let reason =
+            tr!("A row of %{kept} has %{largest}, more than Swale can keep.", kept = kept.name, largest);
         bail!(CannotBeKept::because(reason));
     }
     Ok(amount)
@@ -562,14 +564,14 @@ pub(super) async fn rows_by_key(
         let bytes: usize = rows.iter().flatten().flatten().map(String::len).sum();
         at_once = if bytes as u64 > PAGE_BYTES / 4 { 1 } else { (at_once * 4).min(KEYS_AT_ONCE) };
         for row in rows {
-            found.insert(kept.key_of(&row).context("A key without a value")?, row);
+            found.insert(kept.key_of(&row).context(said!("A key without a value"))?, row);
         }
     }
     Ok(found)
 }
 
 fn known_key(key: &Option<Vec<String>>) -> Result<&[String]> {
-    let reason = "The server does not say which key the new row got.";
+    let reason = tr!("The server does not say which key the new row got.");
     key.as_deref().ok_or_else(|| CannotBeKept::because(reason).into())
 }
 
@@ -622,7 +624,7 @@ async fn one_row(session: &mut impl SqlSession, kept: &KeptTable, condition: &st
     let mut rows = session.rows(&statement).await?;
     match (rows.pop(), rows.is_empty()) {
         (Some(row), true) => Ok(row),
-        _ => bail!(CannotBeKept::because(format!("A row of {} cannot be found again.", kept.name))),
+        _ => bail!(CannotBeKept::because(tr!("A row of %{kept} cannot be found again.", kept = kept.name))),
     }
 }
 
@@ -667,8 +669,20 @@ async fn look(session: &mut impl SqlSession, store: &Store, wanted: Wanted<'_>) 
         let amount = amount(session, kept, &effect.condition).await?;
         bytes += amount.bytes;
         if amount.rows > 0 {
-            let what = if effect.kind == Kind::Deleted { "rows of" } else { "old values in" };
-            lost.push(format!("{} {what} {}.{}", amount.rows, kept.schema, kept.name));
+            let count = amount.rows;
+            let table = format!("{}.{}", kept.schema, kept.name);
+            lost.push(match effect.kind {
+                Kind::Deleted => {
+                    counted!(count, "%{count} row of %{table}", "%{count} rows of %{table}", count, table)
+                }
+                _ => counted!(
+                    count,
+                    "%{count} old value in %{table}",
+                    "%{count} old values in %{table}",
+                    count,
+                    table
+                ),
+            });
         }
         if effect.kind == Kind::Deleted {
             plan.refuse_long_chains(effect, amount.rows)?;
@@ -677,7 +691,11 @@ async fn look(session: &mut impl SqlSession, store: &Store, wanted: Wanted<'_>) 
     // Compressed it is smaller, by how much nobody knows before. The writer counts again.
     let room = store.room()?;
     if bytes / 4 > room {
-        let reason = format!("The old state is {}, and there is room for {}.", size(bytes), size(room));
+        let reason = tr!(
+            "The old state is %{bytes}, and there is room for %{room}.",
+            bytes = size(bytes),
+            room = size(room)
+        );
         return Ok(Outlook::CannotBeUndone(Loss { reason, lost, needs_room: true }));
     }
     Ok(Outlook::kept(plan.notes()))

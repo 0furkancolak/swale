@@ -295,12 +295,18 @@ fn color_of(color: Color, cx: &App) -> Hsla {
 
 /// The first sixteen are Swale's own. The others are the same in every terminal.
 fn indexed_color(index: u8) -> Hsla {
-    const OWN: [u32; 16] = [
+    const ON_DARK: [u32; 16] = [
         0x1A1A1A, 0xF08C8C, 0xA9CFA0, 0xDDBB82, 0x8AB8F5, 0xC9A5F0, 0x8FCFD6, 0xD6D6D6, //
         0x6E6E6E, 0xF5A9A9, 0xC0DDB8, 0xE8CD9F, 0xA9CBF8, 0xD9BFF5, 0xACDDE2, 0xF2F2F2,
     ];
+    // White is a grey here, because programs write with it.
+    const ON_LIGHT: [u32; 16] = [
+        0x1A1A1A, 0xB92B27, 0x2E6B22, 0x825500, 0x1F5FBF, 0x7A3FB8, 0x146A80, 0x616161, //
+        0x737373, 0xA3201C, 0x255A1B, 0x6E4800, 0x174C9B, 0x65309C, 0x0F566A, 0x4A4A4A,
+    ];
+    let own = if theme::is_light() { ON_LIGHT } else { ON_DARK };
     let color = match index {
-        0..=15 => OWN[index as usize],
+        0..=15 => own[index as usize],
         // A cube of six steps for red, green and blue.
         16..=231 => {
             let index = u32::from(index) - 16;

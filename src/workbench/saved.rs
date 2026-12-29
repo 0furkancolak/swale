@@ -39,7 +39,7 @@ impl SavedQueries {
     }
 
     pub fn read(&self, name: &str) -> Result<String> {
-        files::read(&self.file_of(name)?)?.with_context(|| format!("{name} no longer exists"))
+        files::read(&self.file_of(name)?)?.with_context(|| said!("%{name} no longer exists", name))
     }
 
     pub fn exists(&self, name: &str) -> Result<bool> {
@@ -56,7 +56,7 @@ impl SavedQueries {
         let (old, new) = (self.file_of(from)?, self.file_of(to)?);
         // On a Mac `Sales` and `sales` are the same file, and may still be renamed.
         if from.to_lowercase() != to.to_lowercase() && new.exists() {
-            bail!("There is already a query with this name");
+            bail!(said!("There is already a query with this name"));
         }
         files::rename(&old, &new)
     }
@@ -84,13 +84,13 @@ impl SavedQueries {
     fn file_of(&self, name: &str) -> Result<PathBuf> {
         let parts: Vec<&str> = name.split('/').map(str::trim).collect();
         if parts.iter().any(|part| part.is_empty()) {
-            bail!("Every part of the name needs a letter or a number");
+            bail!(said!("Every part of the name needs a letter or a number"));
         }
         if parts.iter().any(|part| part.starts_with('.') || part.contains(['\0', ':', '\\'])) {
-            bail!("A name cannot start with a dot or contain a colon or a backslash");
+            bail!(said!("A name cannot start with a dot or contain a colon or a backslash"));
         }
         if parts.len() > MAX_DEPTH {
-            bail!("Folders can be {} deep", MAX_DEPTH - 1);
+            bail!(said!("Folders can be %{levels} deep", levels = MAX_DEPTH - 1));
         }
         Ok(self.folder.join(format!("{}.{EXTENSION}", parts.join("/"))))
     }
@@ -99,7 +99,7 @@ impl SavedQueries {
 fn list_folder(folder: &Path, prefix: &str, depth: usize, queries: &mut Vec<SavedQuery>) -> Result<()> {
     let entries = match fs::read_dir(folder) {
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
-        entries => entries.with_context(|| format!("Could not read {}", folder.display()))?,
+        entries => entries.with_context(|| said!("Could not read %{folder}", folder = folder.display()))?,
     };
     for entry in entries {
         let path = entry?.path();

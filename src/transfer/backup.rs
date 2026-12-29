@@ -45,8 +45,8 @@ pub fn back_up(
     create_private(&part)?;
     let written = run_dump(tool, login, password, &part, progress).and_then(|()| {
         let size = part.metadata()?.len();
-        ensure!(size > 0, "The tool wrote nothing");
-        fs::rename(&part, path).with_context(|| format!("Could not save {}", path.display()))?;
+        ensure!(size > 0, said!("The tool wrote nothing"));
+        fs::rename(&part, path).with_context(|| said!("Could not save %{path}", path = path.display()))?;
         Ok(size)
     });
     if written.is_err() {
@@ -60,7 +60,7 @@ fn create_private(path: &Path) -> Result<()> {
         .write(true)
         .create_new(true)
         .open(path)
-        .with_context(|| format!("Could not create {}", path.display()))?;
+        .with_context(|| said!("Could not create %{path}", path = path.display()))?;
     Ok(())
 }
 
@@ -115,10 +115,11 @@ pub struct Backup {
 impl Backup {
     /// Blocks.
     pub fn open(path: &Path) -> Result<Self> {
-        let mut file = File::open(path).with_context(|| format!("Could not open {}", path.display()))?;
+        let mut file =
+            File::open(path).with_context(|| said!("Could not open %{path}", path = path.display()))?;
         let mut start = [0; 5];
         let is_backup = std::io::Read::read_exact(&mut file, &mut start).is_ok() && &start == b"PGDMP";
-        ensure!(is_backup, "This is not a backup that pg_dump made in its own format");
+        ensure!(is_backup, said!("This is not a backup that pg_dump made in its own format"));
         Ok(Self { path: path.to_owned(), digest: digest_of(&mut file)?, size: file.metadata()?.len() })
     }
 
@@ -153,7 +154,10 @@ impl Backup {
         approved.covers(&self.statements_to_approve(login, existing))?;
         approved.loss_accepted()?;
         let digest = digest_of(&mut File::open(&self.path)?)?;
-        ensure!(digest == self.digest, "The file changed since it was approved, so nothing was restored");
+        ensure!(
+            digest == self.digest,
+            said!("The file changed since it was approved, so nothing was restored")
+        );
         let mut arguments = login.postgres_arguments();
         arguments.extend(["--single-transaction", "--exit-on-error", "--no-owner"].map(str::to_owned));
         if existing == Existing::Replace {
@@ -164,6 +168,6 @@ impl Backup {
         let restored =
             prompted::run(tool.path.as_os_str(), &arguments, password, Pipe::None, || progress.is_stopped());
         approved.finish(&restored, None);
-        restored.context("Nothing was restored")
+        restored.context(said!("Nothing was restored"))
     }
 }

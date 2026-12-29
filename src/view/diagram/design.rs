@@ -210,7 +210,7 @@ impl DesignView {
             // Someone else wrote to the file. Both versions stay.
             Ok(on_disk) if *on_disk != *self.saved_text => store::create(&self.name(), &text).map(|copy| {
                 self.save_error =
-                    Some(format!("The file was changed elsewhere, so this is now {}", copy.name()));
+                    Some(tr!("The file was changed elsewhere, so this is now %{copy}", copy = copy.name()));
                 self.saved = copy;
             }),
             _ => self.saved.save(&text).map(|()| self.save_error = None),
@@ -328,7 +328,7 @@ impl DesignView {
         let notices = read(&proposal.text).map(|reading| reading.notices).unwrap_or_default();
         summary.removed.extend(lost_text((&old_text, &self.reading.notices), (&proposal.text, &notices)));
         if self.problem.is_some() {
-            summary.removed.push("The text as it is now, which cannot be read".into());
+            summary.removed.push(tr!("The text as it is now, which cannot be read"));
         }
         let canvas = self.canvas(cx);
         let places = canvas.read(cx).drawing().places();
@@ -397,9 +397,9 @@ impl DesignView {
         window.open_dialog(cx, move |dialog, _, _| {
             let (view, typed) = (view.clone(), field.clone());
             dialog
-                .title("Rename design")
+                .title(tr!("Rename design"))
                 .w(px(420.))
-                .child(Input::new(&field).id("design-name").aria_label("Name"))
+                .child(Input::new(&field).id("design-name").aria_label(tr!("Name")))
                 .on_ok(move |_, window, cx| {
                     let name = typed.read(cx).value();
                     let renamed = view.update(cx, |view, cx| {
@@ -463,20 +463,21 @@ impl DesignView {
     fn render_strip(&self, menu: AnyElement, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let can_draw = self.can_draw(cx);
         let has_selection = self.canvas(cx).read(cx).selected().is_some();
-        let button = |id: &'static str, label: &'static str| Button::new(id).ghost().small().label(label);
-        let add_table = button("add-table", "Table")
+        let button = |id: &'static str, label: String| Button::new(id).ghost().small().label(label);
+        let add_table = button("add-table", tr!("Table"))
             .icon(IconName::Plus)
-            .accessibility_label("Add table")
+            .accessibility_label(tr!("Add table"))
             .disabled(!can_draw)
             .on_click(cx.listener(|view, _, window, cx| view.add_table(window, cx)));
-        let add_column = button("add-column", "Column")
+        let add_column = button("add-column", tr!("Column"))
             .icon(IconName::Plus)
-            .accessibility_label("Add column")
+            .accessibility_label(tr!("Add column"))
             .disabled(!can_draw || !has_selection)
             .on_click(cx.listener(|view, _, window, cx| view.add_column(window, cx)));
-        let changes = button("show-changes", if self.server.is_some() { "Compare" } else { "SQL" })
-            .disabled(!can_draw)
-            .on_click(cx.listener(|view, _, _, cx| view.show_changes(cx)));
+        let changes =
+            button("show-changes", if self.server.is_some() { tr!("Compare") } else { "SQL".to_owned() })
+                .disabled(!can_draw)
+                .on_click(cx.listener(|view, _, _, cx| view.show_changes(cx)));
         let notices: Vec<_> = self.reading.notices.iter().map(ToString::to_string).collect();
         let tools = tools_strip(&self.tools)
             .children(render_notices(&notices, cx))
@@ -494,7 +495,7 @@ impl DesignView {
             .ghost()
             .small()
             .icon(IconName::Ellipsis)
-            .accessibility_label("Rename or remove this design");
+            .accessibility_label(tr!("Rename or remove this design"));
         button.dropdown_menu(move |menu, _, _| {
             let on_click = |action: fn(&mut Self, &mut Window, &mut Context<Self>)| {
                 let view = view.clone();
@@ -503,10 +504,12 @@ impl DesignView {
                 }
             };
             menu.item(
-                PopupMenuItem::new("Rename…").icon(IconName::Pencil).on_click(on_click(Self::ask_for_name)),
+                PopupMenuItem::new(tr!("Rename…"))
+                    .icon(IconName::Pencil)
+                    .on_click(on_click(Self::ask_for_name)),
             )
             .item(
-                PopupMenuItem::new("Move to trash")
+                PopupMenuItem::new(tr!("Move to trash"))
                     .icon(IconName::Trash)
                     .on_click(on_click(Self::move_to_trash)),
             )
@@ -517,7 +520,7 @@ impl DesignView {
         let theme = cx.theme();
         let editor = Editor::new(&self.text)
             .appearance(false)
-            .aria_label("Design as DBML")
+            .aria_label(tr!("Design as DBML"))
             .readonly(self.is_locked(cx))
             .h(relative(1.))
             .text_sm()
@@ -534,7 +537,7 @@ impl DesignView {
 /// What Claude wants, deletions first and in red.
 fn render_pending(pending: &Pending, cx: &mut Context<DesignView>) -> impl IntoElement + use<> {
     let theme = cx.theme();
-    let list = |title: &'static str, items: &[String], color: Hsla| {
+    let list = |title: String, items: &[String], color: Hsla| {
         (!items.is_empty()).then(|| {
             let items = items.iter().cloned().map(|item| div().child(item));
             v_flex()
@@ -549,25 +552,25 @@ fn render_pending(pending: &Pending, cx: &mut Context<DesignView>) -> impl IntoE
     let summary = &pending.summary;
     let count = summary.removed.len();
     let label = match count {
-        0 => "Accept".to_owned(),
-        1 => "Accept and remove 1".to_owned(),
-        _ => format!("Accept and remove {count}"),
+        0 => tr!("Accept"),
+        1 => tr!("Accept and remove 1"),
+        _ => tr!("Accept and remove %{count}", count),
     };
     let accept = Button::new("accept-design").small().label(label).disabled(summary.is_empty());
     let accept = if count == 0 { accept.primary() } else { accept.danger() };
-    let reject = Button::new("reject-design").outline().small().label("Reject");
+    let reject = Button::new("reject-design").outline().small().label(tr!("Reject"));
     let lists = h_flex()
         .id("proposed-changes")
         .items_start()
         .gap_4()
         .max_h(px(180.))
         .overflow_y_scroll()
-        .children(list("Removes", &summary.removed, theme.danger))
-        .children(list("Changes", &summary.changed, crate::theme::number()))
-        .children(list("Adds", &summary.added, theme.link));
+        .children(list(tr!("Removes"), &summary.removed, theme.danger))
+        .children(list(tr!("Changes"), &summary.changed, crate::theme::number()))
+        .children(list(tr!("Adds"), &summary.added, theme.link));
     let explanation =
         Label::new(pending.proposal.explanation.clone()).id("design-explanation").selectable(true);
-    let nothing = summary.is_empty().then(|| div().child("Nothing changes."));
+    let nothing = summary.is_empty().then(|| div().child(tr!("Nothing changes.")));
     let buttons = h_flex()
         .gap_2()
         .child(reject.on_click(cx.listener(|view, _, _, cx| view.reject(cx))))

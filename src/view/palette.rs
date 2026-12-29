@@ -86,13 +86,13 @@ impl<T: Clone + 'static> Render for Palette<T> {
         let on_choose = self.on_choose.clone();
         Command::new(&self.state)
             .bordered(false)
-            .placeholder("Search")
+            .placeholder(tr!("Search"))
             // The order here is by how close a name is, which the component does not know.
             .filterable(false)
             .items(items)
             .max_h(px(380.))
             .empty(|_, _, cx| {
-                div().p_4().text_sm().text_color(cx.theme().muted_foreground).child("Nothing found")
+                div().p_4().text_sm().text_color(cx.theme().muted_foreground).child(tr!("Nothing found"))
             })
             .on_query(cx.listener(|_, _: &str, _, cx| cx.notify()))
             .on_confirm(move |chosen, window, cx| {

@@ -13,7 +13,7 @@ use tokio_postgres::config::{Config, Host, SslMode};
 use crate::db::{Engine, Server};
 
 /// The password cannot be typed for a tool there, and has no other safe way to it.
-pub const NOT_ON_WINDOWS: &str = "Swale cannot run the backup tools of an engine on Windows yet";
+pub const NOT_ON_WINDOWS: &str = phrase!("Swale cannot run the backup tools of an engine on Windows yet");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Task {
@@ -49,14 +49,14 @@ enum Tls {
 
 impl Login {
     pub async fn of(server: &Server) -> Result<(Self, Option<String>)> {
-        ensure!(cfg!(unix), NOT_ON_WINDOWS);
+        ensure!(cfg!(unix), said!(NOT_ON_WINDOWS));
         let database = server.current_database().await?;
-        ensure!(!database.is_empty(), "Open one database first");
+        ensure!(!database.is_empty(), said!("Open one database first"));
         let (_, is_mariadb) = version(server).await?;
         match server {
             Server::Postgres(postgres) => of_postgres(postgres.config(), database),
             Server::MySql(mysql) => Ok(of_mysql(mysql.options(), database, is_mariadb)),
-            other => bail!("Swale has no backup for {} yet", other.engine().label()),
+            other => bail!(said!("Swale has no backup for %{engine} yet", engine = other.engine().label())),
         }
     }
 
@@ -114,7 +114,7 @@ fn of_postgres(config: &Config, database: String) -> Result<(Login, Option<Strin
         Some(Host::Tcp(host)) => host.clone(),
         #[cfg(unix)]
         Some(Host::Unix(folder)) => folder.display().to_string(),
-        None => bail!("The connection has no host"),
+        None => bail!(said!("The connection has no host")),
     };
     let tls = match config.get_ssl_mode() {
         SslMode::Disable => Tls::Off,
@@ -131,7 +131,7 @@ fn of_postgres(config: &Config, database: String) -> Result<(Login, Option<Strin
         tls,
     };
     let password = config.get_password().map(|bytes| String::from_utf8(bytes.to_vec()));
-    Ok((login, password.transpose().context("The password is not UTF-8")?))
+    Ok((login, password.transpose().context(said!("The password is not UTF-8"))?))
 }
 
 fn of_mysql(options: &Opts, database: String, is_mariadb: bool) -> (Login, Option<String>) {
@@ -182,12 +182,20 @@ fn find_tool_in(folders: &[PathBuf], login: &Login, server_version: u32, names: 
     let name = names[0];
     match newest {
         Some(tool) if tool.version >= server_version => Ok(tool),
-        Some(tool) => bail!(
-            "The server runs {product} {server_version}, and the installed {name} is version {}. Install the \
-             {product} {server_version} tools to continue.",
-            tool.version
-        ),
-        None => bail!("{name} is not installed. Install the {product} {server_version} tools to continue."),
+        Some(tool) => bail!(said!(
+            "The server runs %{product} %{server_version}, and the installed %{name} is version %{version}. Install the \
+             %{product} %{server_version} tools to continue.",
+            product,
+            server_version,
+            name,
+            version = tool.version
+        )),
+        None => bail!(said!(
+            "%{name} is not installed. Install the %{product} %{server_version} tools to continue.",
+            name,
+            product,
+            server_version
+        )),
     }
 }
 

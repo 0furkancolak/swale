@@ -16,16 +16,16 @@ const BAR_WIDTH: Pixels = px(96.);
 pub fn render_plan(steps: &[Step], cx: &App) -> AnyElement {
     let has_run = steps.iter().any(|step| step.milliseconds.is_some());
     let rows: Vec<_> = steps.iter().map(|step| render_step(step, has_run, cx)).collect();
-    let share = if has_run { "Own time" } else { "Own cost" };
+    let share = if has_run { tr!("Own time") } else { tr!("Own cost") };
     let head = h_flex()
         .h_7()
         .px_3()
         .gap_4()
         .text_xs()
         .text_color(cx.theme().muted_foreground)
-        .child(div().flex_1().child("Step"))
-        .child(cell(px(110.)).child(if has_run { "Rows" } else { "Expected rows" }))
-        .children(has_run.then(|| cell(px(80.)).child("Time")))
+        .child(div().flex_1().child(tr!("Step")))
+        .child(cell(px(110.)).child(if has_run { tr!("Rows") } else { tr!("Expected rows") }))
+        .children(has_run.then(|| cell(px(80.)).child(tr!("Time"))))
         .child(div().w(BAR_WIDTH + px(48.)).child(share));
     v_flex()
         .size_full()
@@ -46,17 +46,18 @@ fn render_step(step: &Step, has_run: bool, cx: &App) -> Div {
     let count = |rows: Option<f64>| rows.map(|rows| group_thousands(rows.round() as u64));
     let rows = if has_run {
         // What the server expected is worth reading only where it was far off.
-        let actual = count(step.actual_rows).unwrap_or_else(|| "Not run".into());
+        let actual = count(step.actual_rows).unwrap_or_else(|| tr!("Not run"));
         match (step.actual_rows, step.estimated_rows) {
             (Some(rows), Some(expected)) if is_far_off(rows, expected) => {
-                format!("{actual} of {}", group_thousands(expected.round() as u64))
+                tr!("%{actual} of %{expected}", actual, expected = group_thousands(expected.round() as u64))
             }
             _ => actual,
         }
     } else {
         count(step.estimated_rows).unwrap_or_default()
     };
-    let time = step.milliseconds.map(|time| format!("{time:.1} ms")).unwrap_or_default();
+    let time =
+        step.milliseconds.map(|time| tr!("%{time} ms", time = format!("{time:.1}"))).unwrap_or_default();
     let detail = (!step.detail.is_empty()).then(|| {
         div()
             .text_xs()

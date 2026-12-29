@@ -99,8 +99,8 @@ pub struct Terminal {
 
 impl Terminal {
     pub fn start(program: Program, size: Size) -> Result<(Self, UnboundedReceiver<Event>)> {
-        let could_not_start = || format!("Could not start {}", program.file.display());
-        let file = program.file.to_str().context("The path is not readable text")?;
+        let could_not_start = || said!("Could not start %{file}", file = program.file.display());
+        let file = program.file.to_str().context(said!("The path is not readable text"))?;
         let mut environment = program.environment;
         environment.insert("TERM".into(), "xterm-256color".into());
         environment.insert("COLORTERM".into(), "truecolor".into());

@@ -14,13 +14,13 @@ use crate::{connections::make_private_folder, platform};
 pub fn read(file: &Path) -> Result<Option<String>> {
     match fs::read_to_string(file) {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-        content => Ok(Some(content.with_context(|| format!("Could not read {}", file.display()))?)),
+        content => Ok(Some(content.with_context(|| said!("Could not read %{file}", file = file.display()))?)),
     }
 }
 
 /// Writes a new file and then swaps it in, so a crash halfway keeps the old one.
 pub fn write(file: &Path, content: &str) -> Result<()> {
-    let could_not_write = || format!("Could not write {}", file.display());
+    let could_not_write = || tr!("Could not write %{file}", file = file.display());
     make_folder_of(file)?;
     let mut new_name = file.file_name().unwrap_or_default().to_owned();
     new_name.push(".new");
@@ -37,7 +37,7 @@ pub fn write(file: &Path, content: &str) -> Result<()> {
 }
 
 pub fn append(file: &Path, content: &str) -> Result<()> {
-    let could_not_write = || format!("Could not write {}", file.display());
+    let could_not_write = || tr!("Could not write %{file}", file = file.display());
     make_folder_of(file)?;
     let mut writer =
         platform::private_file().append(true).create(true).open(file).with_context(could_not_write)?;
@@ -46,14 +46,14 @@ pub fn append(file: &Path, content: &str) -> Result<()> {
 
 pub fn rename(from: &Path, to: &Path) -> Result<()> {
     make_folder_of(to)?;
-    fs::rename(from, to).with_context(|| format!("Could not rename {}", from.display()))
+    fs::rename(from, to).with_context(|| said!("Could not rename %{from}", from = from.display()))
 }
 
 /// Fine when there is no such file.
 pub fn remove(file: &Path) -> Result<()> {
     match fs::remove_file(file) {
         Err(error) if error.kind() != ErrorKind::NotFound => {
-            Err(error).with_context(|| format!("Could not delete {}", file.display()))
+            Err(error).with_context(|| said!("Could not delete %{file}", file = file.display()))
         }
         _ => Ok(()),
     }

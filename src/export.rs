@@ -161,7 +161,7 @@ impl RowWriter {
             }
             Format::Markdown => write_markdown_line(output, row.iter().map(Option::as_deref))?,
             Format::Excel => {
-                let workbook = self.workbook.as_mut().context("The workbook was not started")?;
+                let workbook = self.workbook.as_mut().context(said!("The workbook was not started"))?;
                 workbook.write(output, &self.columns, row)?;
             }
         }
@@ -190,18 +190,19 @@ struct PartFile {
 
 impl PartFile {
     fn create(final_path: &Path) -> Result<Self> {
-        let name = final_path.file_name().context("The export has no file name")?;
+        let name = final_path.file_name().context(said!("The export has no file name"))?;
         let since_epoch = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
         let mut part_name = OsString::from(".");
         part_name.push(name);
         part_name.push(format!(".{:x}.part", since_epoch.as_nanos()));
         let path = final_path.with_file_name(part_name);
-        let file = File::create_new(&path).with_context(|| format!("Could not create {}", path.display()))?;
+        let file = File::create_new(&path)
+            .with_context(|| said!("Could not create %{path}", path = path.display()))?;
         Ok(Self { path, final_path: final_path.to_owned(), content: BufWriter::new(file) })
     }
 
     fn move_into_place(&mut self) -> Result<()> {
-        let could_not_save = || format!("Could not save {}", self.final_path.display());
+        let could_not_save = || tr!("Could not save %{final_path}", final_path = self.final_path.display());
         self.content.flush().with_context(could_not_save)?;
         self.content.get_ref().sync_all().with_context(could_not_save)?;
         fs::rename(&self.path, &self.final_path).with_context(could_not_save)

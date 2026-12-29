@@ -114,7 +114,7 @@ pub fn read_cells(text: &str) -> Result<Vec<Vec<String>>> {
         }
     }
     if is_quoted {
-        bail!("The copied text starts a quote and does not end it");
+        bail!(said!("The copied text starts a quote and does not end it"));
     }
     // A spreadsheet ends its last line too.
     if text.ends_with(['\r', '\n']) {

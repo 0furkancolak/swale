@@ -71,7 +71,8 @@ impl Render for ChartView {
         let table = self.grid.read(cx);
         let grid = table.delegate();
         let Some(choice) = self.choice.clone() else {
-            return message("Nothing to draw", "The rows have no column of numbers.", cx).into_any_element();
+            return message(tr!("Nothing to draw"), tr!("The rows have no column of numbers."), cx)
+                .into_any_element();
         };
         let name = |column: usize| grid.column_name(column).to_owned();
         let value = |row: usize, column: usize| grid.rows.get(row, column);
@@ -79,12 +80,12 @@ impl Render for ChartView {
         let numbers = number_columns(grid.column_count(), grid.row_count(), value);
         let value_columns = numbers.into_iter().map(|column| (Some(column), name(column))).collect();
         let labels = (0..grid.column_count()).map(|column| (Some(column), name(column)));
-        let label_columns = [(None, "Row number".to_owned())].into_iter().chain(labels).collect();
+        let label_columns = [(None, tr!("Row number"))].into_iter().chain(labels).collect();
         let value_name = name(choice.value);
-        let label_name = choice.label.map_or("Row number".into(), name);
-        let cut = (grid.row_count() > MAX_POINTS).then(|| format!("First {MAX_POINTS} rows"));
+        let label_name = choice.label.map_or(tr!("Row number"), name);
+        let cut = (grid.row_count() > MAX_POINTS).then(|| tr!("First %{count} rows", count = MAX_POINTS));
 
-        let kind = |id: &'static str, label: &'static str, kind: Kind| {
+        let kind = |id: &'static str, label: String, kind: Kind| {
             Button::new(id)
                 .ghost()
                 .small()
@@ -93,7 +94,7 @@ impl Render for ChartView {
                 .on_click(cx.listener(move |view, _, _, cx| view.change(|choice| choice.kind = kind, cx)))
         };
         let muted = cx.theme().muted_foreground;
-        let (bars, line) = (kind("bars", "Bars", Kind::Bar), kind("line", "Line", Kind::Line));
+        let (bars, line) = (kind("bars", tr!("Bars"), Kind::Bar), kind("line", tr!("Line"), Kind::Line));
         let values = self.column_menu(
             "chart-value",
             value_name.clone(),
@@ -112,7 +113,7 @@ impl Render for ChartView {
         );
         let tools = bar(cx)
             .child(h_flex().child(bars).child(line))
-            .child(h_flex().child(values).child(div().text_xs().text_color(muted).child("by")).child(by))
+            .child(h_flex().child(values).child(div().text_xs().text_color(muted).child(tr!("by"))).child(by))
             .child(div().flex_1())
             .child(div().text_xs().text_color(muted).children(cut));
         v_flex()

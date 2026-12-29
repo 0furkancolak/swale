@@ -89,10 +89,9 @@ impl Overview {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut subscriptions = vec![cx.observe(&health, |_, _, cx| cx.notify())];
-        let asked = server
-            .engine()
-            .speaks_sql()
-            .then(|| cx.new(|cx| InputState::new(window, cx).placeholder("Ask a question, or write SQL")));
+        let asked = server.engine().speaks_sql().then(|| {
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Ask a question, or write SQL")))
+        });
         if let Some(asked) = &asked {
             subscriptions.push(cx.subscribe_in(asked, window, |_, asked, event, window, cx| {
                 let text = asked.read(cx).value().trim().to_owned();
@@ -179,7 +178,7 @@ impl Overview {
         let facts: Vec<String> = [
             self.facts.bytes.map(format_bytes),
             holdings,
-            counted(self.known.view_count as u64, Words { one: "view", many: "views" }),
+            counted(self.known.view_count as u64, Words { one: phrase!("view"), many: phrase!("views") }),
             Some(product),
         ]
         .into_iter()
@@ -197,10 +196,10 @@ impl Overview {
         let muted = cx.theme().muted_foreground;
         let field = Input::new(self.asked.as_ref()?)
             .id("ask-or-query")
-            .aria_label("Ask a question, or write SQL")
+            .aria_label(tr!("Ask a question, or write SQL"))
             .h(px(48.))
             .prefix(Icon::empty().path(ASK).size_4().text_color(muted))
-            .suffix(div().text_xs().text_color(theme::faint()).child("Return"));
+            .suffix(div().text_xs().text_color(theme::faint()).child(tr!("Return")));
         Some(div().w_full().child(field))
     }
 
@@ -224,14 +223,14 @@ impl Overview {
             .enumerate()
             .map(|(index, table)| {
                 let share = measure(table) as f32 / largest as f32;
-                let bar = div().h_1().bg(rgb(0x4A4A4A)).w(relative(share.clamp(0.01, 1.)));
+                let bar = div().h_1().bg(theme::share()).w(relative(share.clamp(0.01, 1.)));
                 let content = h_flex()
                     .w_full()
                     .gap_3()
                     .child(div().w(px(130.)).flex_shrink_0().truncate().text_sm().child(table.name.clone()))
                     .child(div().flex_1().min_w_0().child(bar))
                     .child(number(
-                        table.rows.map(|rows| format!("{} {}", group_thousands(rows), words.many)),
+                        table.rows.map(|rows| format!("{} {}", group_thousands(rows), words.for_count(rows))),
                         120.,
                     ))
                     .child(number(table.bytes.map(format_bytes), 56.));
@@ -241,19 +240,19 @@ impl Overview {
                     .w_full()
                     .h_9()
                     .px_0()
-                    .accessibility_label(format!("Open {}", table.name))
+                    .accessibility_label(tr!("Open %{table}", table = table.name))
                     .child(content)
                     .on_click(cx.listener(move |_, _, _, cx| {
                         let (schema, name) = chosen.clone();
                         cx.emit(Chosen::Table { schema, name });
                     }));
-                hairline().child(open)
+                hairline(cx).child(open)
             })
             .collect();
         let title = match self.engine.tables_are_called().one {
-            "collection" => "Largest collections",
-            "index" => "Largest indexes",
-            _ => "Largest tables",
+            "collection" => tr!("Largest collections"),
+            "index" => tr!("Largest indexes"),
+            _ => tr!("Largest tables"),
         };
         Some(section(title).children(rows))
     }
@@ -266,14 +265,14 @@ impl Overview {
         let health = health.read(cx);
         let muted = cx.theme().muted_foreground;
         let note = |text: String| {
-            section("Worth a look").child(hairline().py_2().text_sm().text_color(muted).child(text))
+            section(tr!("Worth a look")).child(hairline(cx).py_2().text_sm().text_color(muted).child(text))
         };
         let Some(results) = health.results() else {
-            return Some(note("Looking for problems".into()));
+            return Some(note(tr!("Looking for problems")));
         };
         let mut problems = health::problems(results);
         if problems.is_empty() {
-            return Some(note("No problems found".into()));
+            return Some(note(tr!("No problems found")));
         }
         let left_out = problems.len().saturating_sub(SHOWN_PROBLEMS);
         problems.truncate(SHOWN_PROBLEMS);
@@ -285,15 +284,15 @@ impl Overview {
                 let text = v_flex()
                     .flex_1()
                     .min_w_0()
-                    .child(div().text_sm().child(problem.check.title))
+                    .child(div().text_sm().child(tr!(problem.check.title)))
                     .child(div().text_xs().text_color(muted).truncate().child(places_of(problem)));
                 let show = Button::new(("show-problem", index))
                     .text()
                     .text_color(cx.theme().link)
                     .xsmall()
-                    .label("Show")
+                    .label(tr!("Show"))
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(Chosen::Health)));
-                hairline().child(
+                hairline(cx).child(
                     h_flex()
                         .items_start()
                         .gap(px(10.))
@@ -305,9 +304,9 @@ impl Overview {
             })
             .collect();
         let more = (left_out > 0).then(|| {
-            hairline().py_2().text_xs().text_color(muted).child(format!("{left_out} more in Health"))
+            hairline(cx).py_2().text_xs().text_color(muted).child(tr!("%{left_out} more in Health", left_out))
         });
-        Some(section("Worth a look").children(rows).children(more))
+        Some(section(tr!("Worth a look")).children(rows).children(more))
     }
 
     fn render_recent_queries(&self, cx: &mut Context<Self>) -> Option<Div> {
@@ -326,13 +325,13 @@ impl Overview {
                     .w_full()
                     .h_9()
                     .px_0()
-                    .accessibility_label("Open this query")
+                    .accessibility_label(tr!("Open this query"))
                     .child(text)
                     .on_click(cx.listener(move |_, _, _, cx| cx.emit(Chosen::Query(query.clone()))));
-                hairline().child(open)
+                hairline(cx).child(open)
             })
             .collect();
-        (!rows.is_empty()).then(|| section("Recent queries").children(rows))
+        (!rows.is_empty()).then(|| section(tr!("Recent queries")).children(rows))
     }
 
     fn render_connections(&self, cx: &App) -> Option<Div> {
@@ -341,11 +340,15 @@ impl Overview {
         let bar = div()
             .flex_1()
             .h_1()
-            .bg(rgb(0x2A2A2A))
+            .bg(cx.theme().secondary_active)
             .child(div().h_full().bg(cx.theme().link).w(relative(share)));
-        let label = format!("{} of {}", group_thousands(used), group_thousands(allowed));
+        let label =
+            tr!("%{used} of %{allowed}", used = group_thousands(used), allowed = group_thousands(allowed));
         let label = div().flex_shrink_0().text_xs().text_color(cx.theme().muted_foreground).child(label);
-        Some(section("Connections").child(hairline().child(h_flex().h_9().gap_6().child(bar).child(label))))
+        Some(
+            section(tr!("Connections"))
+                .child(hairline(cx).child(h_flex().h_9().gap_6().child(bar).child(label))),
+        )
     }
 }
 
@@ -354,8 +357,10 @@ fn places_of(problem: &CheckResult) -> String {
     let findings = problem.findings.as_ref().map(|findings| findings.list.as_slice()).unwrap_or_default();
     match findings {
         [] => String::new(),
-        [only] => format!("{}, {}", only.place, only.detail),
-        [first, others @ ..] => format!("{} and {} more", first.place, others.len()),
+        [only] => format!("{}, {}", health::shown(&only.place), health::shown(&only.detail)),
+        [first, others @ ..] => {
+            tr!("%{place} and %{count} more", place = health::shown(&first.place), count = others.len())
+        }
     }
 }
 
@@ -377,12 +382,12 @@ fn load<T: Send + 'static, Answer: Future<Output = anyhow::Result<T>> + Send + '
     })
 }
 
-fn section(title: &'static str) -> Div {
+fn section(title: String) -> Div {
     v_flex().w_full().child(div().pb_2().text_sm().font_medium().child(title))
 }
 
-fn hairline() -> Div {
-    div().w_full().border_t_1().border_color(rgb(0x1A1A1A))
+fn hairline(cx: &App) -> Div {
+    div().w_full().border_t_1().border_color(cx.theme().table_row_border)
 }
 
 impl Render for Overview {

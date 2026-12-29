@@ -19,28 +19,30 @@ impl Sqlite {
     pub async fn access(&self, table: &Table) -> Result<Access> {
         let read_only = |reason: &str| Ok(Access::ReadOnly(reason.into()));
         if table.relation.kind != RelationKind::Table {
-            return read_only("This is a view. Its rows are changed where they are stored.");
+            return read_only(&tr!("This is a view. Its rows are changed where they are stored."));
         }
         if table.relation.schema != OPENED_FILE {
-            return read_only("This table is not in the file you opened. Open its own file to edit it.");
+            return read_only(&tr!(
+                "This table is not in the file you opened. Open its own file to edit it."
+            ));
         }
         let schema = quote_literal(&table.relation.schema);
         let name = quote_literal(&table.relation.name);
         let found = self
             .rows(format!("SELECT type FROM pragma_table_list WHERE schema = {schema} AND name = {name}"))
             .await?;
-        if text(found.first().context("This table no longer exists")?, 0)? != "table" {
-            return read_only("The rows of a virtual table are kept by the extension that made it.");
+        if text(found.first().context(said!("This table no longer exists"))?, 0)? != "table" {
+            return read_only(&tr!("The rows of a virtual table are kept by the extension that made it."));
         }
         if table.key.is_empty() {
-            return read_only(
-                "This table has no primary key, so nothing names a single row. Add one to edit it.",
-            );
+            return read_only(&tr!(
+                "This table has no primary key, so nothing names a single row. Add one to edit it."
+            ));
         }
         if table.key.iter().any(|column| keeps_any_type(&column.data_type)) {
-            return read_only(
-                "The key has no type, so the number 7 and the text 7 would look the same here.",
-            );
+            return read_only(&tr!(
+                "The key has no type, so the number 7 and the text 7 would look the same here."
+            ));
         }
         let rows = self
             .rows(format!(
@@ -49,14 +51,15 @@ impl Sqlite {
             .await?;
         let rules = table.columns.iter().map(|column| {
             let row = rows.iter().find(|row| row.first() == Some(&Some(column.name.clone())));
-            let row = row.with_context(|| format!("The column {} no longer exists", column.name))?;
+            let row =
+                row.with_context(|| said!("The column %{column} no longer exists", column = column.name))?;
             let is_generated = text(row, 1)? != "0";
             let is_key = text(row, 4)? != "0";
             // SQLite numbers the rows itself when this is the whole key.
             let is_row_number =
                 is_key && table.key.len() == 1 && column.data_type.eq_ignore_ascii_case("INTEGER");
             Ok(ColumnRules {
-                locked: is_generated.then(|| "The database calculates this column.".into()),
+                locked: is_generated.then(|| tr!("The database calculates this column.")),
                 // SQLite accepts NULL in most keys, but then nothing names the row any more.
                 accepts_null: text(row, 2)? == "0" && !is_key,
                 has_default: text(row, 3)? == "1" || is_generated || is_row_number,
@@ -97,7 +100,7 @@ impl Dialect for SqliteSql {
         let data_type = &column.data_type;
         if is_numeric(data_type) && !value.trim().parse().is_ok_and(f64::is_finite) {
             // SQLite would store the text without a word.
-            bail!("{} takes a number", column.name);
+            bail!(said!("%{column} takes a number", column = column.name));
         }
         if keeps_any_type(data_type) && is_plain_number(value) {
             return Ok(value.to_owned());
@@ -191,7 +194,11 @@ pub(super) fn refuse_bytes_as_text(
     );
     let found = read_statements(connection, &statement, 1).map_err(describe)?;
     if found.rows.first().is_some_and(|row| row[0].as_deref() == Some("blob")) {
-        bail!("{} holds bytes in this row, although its type is {}", column.name, column.data_type);
+        bail!(said!(
+            "%{column} holds bytes in this row, although its type is %{data_type}",
+            column = column.name,
+            data_type = column.data_type
+        ));
     }
     Ok(())
 }

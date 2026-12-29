@@ -109,13 +109,13 @@ pub fn ask(
     on_approved: impl FnOnce(Approval, &mut Window, &mut App) + 'static,
 ) {
     let Some(place) = place_of(server, cx) else {
-        let error = "Nothing was sent, because Swale does not know which connection this belongs to";
+        let error = tr!("Nothing was sent, because Swale does not know which connection this belongs to");
         return window.push_notification(Notification::error(error), cx);
     };
     let is_from_elsewhere = matches!(change.author, Author::Client(_));
     let length: usize = change.statements.iter().map(String::len).sum();
     if is_from_elsewhere && length > SHOWN_CHARS {
-        let error = "This proposal is too long to be read whole, so it cannot be run";
+        let error = tr!("This proposal is too long to be read whole, so it cannot be run");
         return window.push_notification(Notification::error(error), cx);
     }
     let loss = match &change.outlook {
@@ -162,7 +162,7 @@ fn warn_of_loss(
     let shown = warning.clone();
     let dialog = window.open_dialog(cx, move |dialog, _, _| {
         dialog
-            .title("This cannot be undone")
+            .title(tr!("This cannot be undone"))
             .w(px(520.))
             .overlay_closable(false)
             .child(shown.clone())
@@ -195,7 +195,7 @@ impl LossWarning {
     fn render_backup(&self, cx: &mut Context<Self>) -> Option<Button> {
         let Some(Wanted::Change { server, .. }) = &self.wanted else { return None };
         can_transfer(server.engine()).then(|| {
-            Button::new("back-up-first").outline().label("Save a backup first").on_click(
+            Button::new("back-up-first").outline().label(tr!("Save a backup first")).on_click(
                 cx.listener(|warning, _, window, cx| warning.leave(Box::new(OpenBackup), window, cx)),
             )
         })
@@ -206,15 +206,15 @@ impl LossWarning {
         if !self.loss.needs_room {
             return None;
         }
-        let older = Button::new("delete-older-records").outline().small().label("Delete older records");
+        let older = Button::new("delete-older-records").outline().small().label(tr!("Delete older records"));
         let older = older.on_click(cx.listener(|warning, _, window, cx| {
             warning.leave(Box::new(OpenChanges), window, cx);
         }));
-        let more = Button::new("allow-more-space").outline().small().label("Allow more space");
+        let more = Button::new("allow-more-space").outline().small().label(tr!("Allow more space"));
         let more = more.on_click(cx.listener(|warning, _, window, cx| {
             warning.leave(Box::new(OpenDataSettings), window, cx);
         }));
-        let text = "With more room it could be undone. This change then has to be asked for again.";
+        let text = tr!("With more room it could be undone. This change then has to be asked for again.");
         Some(v_flex().gap_2().text_sm().child(text).child(h_flex().gap_2().child(older).child(more)))
     }
 }
@@ -224,15 +224,22 @@ impl Render for LossWarning {
         let mut lost: Vec<String> = self.loss.lost.iter().map(|line| visible(line)).collect();
         if lost.is_empty() {
             lost.push(match self.rows {
-                Some(1) => "What is in 1 row now".to_owned(),
-                Some(rows) => format!("What is in {rows} rows now"),
-                None => "Swale does not know how much".to_owned(),
+                Some(rows) => {
+                    counted!(
+                        rows,
+                        "What is in %{count} row now",
+                        "What is in %{count} rows now",
+                        count = rows
+                    )
+                }
+                None => tr!("Swale does not know how much"),
             });
         }
-        let go_on = Button::new("accept-loss").outline().label("Continue").on_click(cx.listener(Self::go_on));
+        let go_on =
+            Button::new("accept-loss").outline().label(tr!("Continue")).on_click(cx.listener(Self::go_on));
         let cancel = Button::new("cancel-loss")
             .primary()
-            .label("Cancel")
+            .label(tr!("Cancel"))
             .track_focus(&self.cancel)
             .on_click(cx.listener(|warning, _, window, cx| close_dialog(warning.dialog, window, cx)));
         v_flex()
@@ -244,10 +251,14 @@ impl Render for LossWarning {
                 v_flex()
                     .gap_1()
                     .text_sm()
-                    .child(div().font_medium().text_color(cx.theme().danger).child("This will be lost:"))
+                    .child(div().font_medium().text_color(cx.theme().danger).child(tr!("This will be lost:")))
                     .children(lost.into_iter().map(|line| div().child(line))),
             )
-            .child(div().text_sm().child("Earlier changes to the same data may then stay as they are, too."))
+            .child(
+                div()
+                    .text_sm()
+                    .child(tr!("Earlier changes to the same data may then stay as they are, too.")),
+            )
             .children(self.render_ways_to_make_room(cx))
             .child(h_flex().gap_2().justify_end().children(self.render_backup(cx)).child(go_on).child(cancel))
     }
@@ -269,9 +280,10 @@ fn close_dialog(dialog: Option<DialogId>, window: &mut Window, cx: &mut App) {
 
 /// Such as "Shop, Production, database orders".
 fn describe_place(place: &Place) -> String {
-    let mut text = format!("{}, {}", visible(&place.connection.name), place.connection.environment_label());
+    let mut text =
+        format!("{}, {}", visible(&place.connection.name), tr!(place.connection.environment_label()));
     if !place.database.is_empty() {
-        _ = write!(text, ", database {}", visible(&place.database));
+        text = tr!("%{place}, database %{database}", place = text, database = visible(&place.database));
     }
     text
 }
@@ -304,17 +316,17 @@ struct ApprovalForm {
 fn open_dialog(place: Place, wanted: Wanted, window: &mut Window, cx: &mut App) {
     let title = match &wanted {
         Wanted::Change { change, server, .. } if change.class(server.engine()) == Class::Destroys => {
-            "Review what will be destroyed"
+            tr!("Review what will be destroyed")
         }
-        Wanted::Change { .. } => "Review the change",
-        Wanted::Nothing => "Review the change",
+        Wanted::Change { .. } => tr!("Review the change"),
+        Wanted::Nothing => tr!("Review the change"),
     };
     let form = cx.new(|cx| ApprovalForm::new(place, wanted, window, cx));
     let cancel = form.read(cx).cancel.clone();
     let shown_form = form.clone();
     let dialog = window.open_dialog(cx, move |dialog, _, _| {
         dialog
-            .title(title)
+            .title(title.clone())
             .w(px(640.))
             .overlay_closable(false)
             .child(shown_form.clone())
@@ -401,22 +413,21 @@ impl ApprovalForm {
         // Little to read for a small edit, so that the long warnings keep their weight.
         let is_light = self.is_light();
         let class = match self.class {
-            Class::Reads => "This only reads.",
-            Class::Changes => "This adds or changes data.",
-            Class::Destroys => "This can destroy data, or Swale cannot tell what it does.",
+            Class::Reads => tr!("This only reads."),
+            Class::Changes => tr!("This adds or changes data."),
+            Class::Destroys => tr!("This can destroy data, or Swale cannot tell what it does."),
         };
         let rows = match change.rows {
-            Some(1) => "It hits 1 row.".to_owned(),
-            Some(rows) => format!("It hits {rows} rows."),
-            None => "Swale does not know how many rows it hits.".to_owned(),
+            Some(rows) => counted!(rows, "It hits %{count} row.", "It hits %{count} rows.", count = rows),
+            None => tr!("Swale does not know how many rows it hits."),
         };
         let undo = match (change.undo, change.rows) {
             (Undo::RolledBack, Some(_)) => {
-                "If it fails or hits another number of rows, everything is undone."
+                tr!("If it fails or hits another number of rows, everything is undone.")
             }
-            (Undo::RolledBack, None) => "If it fails, everything is undone.",
+            (Undo::RolledBack, None) => tr!("If it fails, everything is undone."),
             (Undo::Stays, _) => {
-                "There is no transaction here: what already ran stays, even if a later part fails."
+                tr!("There is no transaction here: what already ran stays, even if a later part fails.")
             }
         };
         let (outlook, notes) = match &change.outlook {
@@ -424,19 +435,31 @@ impl ApprovalForm {
                 const SECONDS_PER_DAY: u64 = 24 * 60 * 60;
                 let left = until.duration_since(SystemTime::now()).unwrap_or_default();
                 let days = left.as_secs().div_ceil(SECONDS_PER_DAY);
-                (format!("Can be undone for {days} days."), notes.as_slice())
+                let text = counted!(
+                    days,
+                    "Can be undone for %{count} day.",
+                    "Can be undone for %{count} days.",
+                    count = days
+                );
+                (text, notes.as_slice())
             }
-            Outlook::CannotBeUndone(_) => ("Cannot be undone.".to_owned(), [].as_slice()),
+            Outlook::CannotBeUndone(_) => (tr!("Cannot be undone."), [].as_slice()),
         };
-        let more = change
-            .more
-            .map(|more| format!("{} more statements follow the ones shown here.", more.statements));
+        let more = change.more.map(|more| {
+            counted!(
+                more.statements,
+                "%{count} more statement follows the ones shown here.",
+                "%{count} more statements follow the ones shown here.",
+                count = more.statements
+            )
+        });
         let author = match &change.author {
             Author::Person => None,
-            Author::Assistant => Some("AI wrote this. Read it before you run it.".to_owned()),
-            Author::Client(name) => {
-                Some(format!("Proposed by {}, over MCP. Read it before you run it.", visible(name)))
-            }
+            Author::Assistant => Some(tr!("AI wrote this. Read it before you run it.")),
+            Author::Client(name) => Some(tr!(
+                "Proposed by %{client}, over MCP. Read it before you run it.",
+                client = visible(name)
+            )),
         };
         let class = (!is_light).then(|| {
             div()
@@ -448,7 +471,7 @@ impl ApprovalForm {
         let copied = change.statements.join("\n");
         let copy =
             is_cut.then(|| {
-                Button::new("copy-change").outline().small().label("Copy the whole text").on_click(
+                Button::new("copy-change").outline().small().label(tr!("Copy the whole text")).on_click(
                     move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copied.clone())),
                 )
             });
@@ -488,15 +511,19 @@ impl Render for ApprovalForm {
             v_flex().gap_1().child(div().text_sm().child(label)).child(input)
         };
         let destroyed = self.name_to_type().map(|name| {
-            typed_name("destroyed-name", format!("Type {} to confirm", visible(&name)), &self.destroyed_name)
+            typed_name(
+                "destroyed-name",
+                tr!("Type %{name} to confirm", name = visible(&name)),
+                &self.destroyed_name,
+            )
         });
         let described = match &self.wanted {
             Wanted::Change { change, .. } => self.describe_change(change, cx),
             Wanted::Nothing => div(),
         };
         let confirm_label = match self.class {
-            Class::Destroys => "Destroy",
-            _ => "Run change",
+            Class::Destroys => tr!("Destroy"),
+            _ => tr!("Run change"),
         };
         let confirm = Button::new("confirm-change")
             .map(|this| match self.class {
@@ -509,7 +536,7 @@ impl Render for ApprovalForm {
             .on_click(cx.listener(Self::confirm));
         let cancel = Button::new("cancel-change")
             .map(|this| if self.is_light() { this.ghost() } else { this.primary() })
-            .label("Cancel")
+            .label(tr!("Cancel"))
             .track_focus(&self.cancel)
             .on_click(cx.listener(|form, _, window, cx| form.close(window, cx)));
         v_flex()
@@ -531,7 +558,8 @@ fn shown_text(statements: &[String]) -> String {
         return whole;
     }
     let start: String = whole.chars().take(SHOWN_CHARS).collect();
-    format!("{start}\n\n-- {} more characters are not shown here", length - SHOWN_CHARS)
+    let hidden = length - SHOWN_CHARS;
+    format!("{start}\n\n-- {}", tr!("%{hidden} more characters are not shown here", hidden))
 }
 
 /// Spells out control characters and the ones that turn the direction of text or take no space. They could make a
@@ -554,14 +582,14 @@ pub fn visible(text: &str) -> String {
 }
 
 /// What the mark of a connection means for the person.
-pub fn how_changes_run(environment: Option<Environment>) -> &'static str {
+pub fn how_changes_run(environment: Option<Environment>) -> String {
     match environment {
-        Some(Environment::Development) => "Queries run at once, also ones that change data.",
-        Some(Environment::Staging) => "Every change is shown before it runs.",
+        Some(Environment::Development) => tr!("Queries run at once, also ones that change data."),
+        Some(Environment::Staging) => tr!("Every change is shown before it runs."),
         Some(Environment::Production) => {
-            "You see every change before it runs. AI needs your yes for each step."
+            tr!("You see every change before it runs. AI needs your yes for each step.")
         }
-        None => "Treated as production until you choose.",
+        None => tr!("Treated as production until you choose."),
     }
 }
 
@@ -597,15 +625,16 @@ impl Render for EnvironmentBadge {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let is_production = self.place.connection.environment == Some(Environment::Production);
         let color = if is_production { cx.theme().danger } else { cx.theme().muted_foreground };
-        let label = div().text_color(color).child(self.place.connection.environment_label());
+        let label = div().text_color(color).child(tr!(self.place.connection.environment_label()));
         let button = Button::new("environment").ghost().xsmall().child(label);
         if self.place.is_protected() && self.place.login_can_write() {
-            button.tooltip("This login can change data. One that can only read is safer.")
+            button.tooltip(tr!("This login can change data. One that can only read is safer."))
         } else if self.place.connection.environment == Some(Environment::Development)
             && !self.place.is_development()
         {
-            button
-                .tooltip("This may be a tunnel to another computer, so every change is shown before it runs.")
+            button.tooltip(tr!(
+                "This may be a tunnel to another computer, so every change is shown before it runs."
+            ))
         } else {
             button.tooltip(how_changes_run(self.place.connection.environment))
         }

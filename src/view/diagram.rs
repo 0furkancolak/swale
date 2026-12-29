@@ -81,8 +81,11 @@ impl ReadFile {
 
     fn read(file: &Path) -> Result<Self> {
         let size = fs::metadata(file)?.len();
-        ensure!(size <= Self::MAX_BYTES, "This file has more than 50 MB. Export the structure without rows");
-        let text = fs::read_to_string(file).context("This file is not text")?;
+        ensure!(
+            size <= Self::MAX_BYTES,
+            said!("This file has more than 50 MB. Export the structure without rows")
+        );
+        let text = fs::read_to_string(file).context(said!("This file is not text"))?;
         let name = file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
         if !file.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("sql")) {
             // The design says itself in which line it cannot be read.
@@ -91,7 +94,7 @@ impl ReadFile {
         let FromSql { design, notices } = read_sql(&text)?;
         let left_out = (!notices.is_empty()).then(|| {
             let more = notices.len().saturating_sub(5);
-            let more = if more > 0 { format!("\nand {more} more") } else { String::new() };
+            let more = if more > 0 { tr!("\nand %{more} more", more) } else { String::new() };
             notices.iter().take(5).cloned().collect::<Vec<_>>().join("\n") + &more
         });
         Ok(Self { name, text: dbml::write(&design), left_out })
@@ -117,7 +120,7 @@ pub fn page(
         cx.subscribe(&screen, move |_, _: &ConnectionLost, cx| on_connection_lost(cx)).detach();
         AnyView::from(screen)
     };
-    Tool { key: "diagram", title: "Diagram", icon: IconName::Workflow, make: Rc::new(make) }
+    Tool { key: "diagram", title: phrase!("Diagram"), icon: IconName::Workflow, make: Rc::new(make) }
 }
 
 impl EventEmitter<ConnectionLost> for DiagramScreen {}
@@ -252,7 +255,7 @@ impl DiagramScreen {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Open".into()),
+            prompt: Some(tr!("Open").into()),
         });
         cx.spawn_in(window, async move |screen, cx| {
             // Err when the dialog went away, which is a no like any other.
@@ -276,7 +279,7 @@ impl DiagramScreen {
         if self.server.is_some() {
             self.read(cx);
         } else {
-            self.shown = Shown::Failed("This design is in the trash.".into());
+            self.shown = Shown::Failed(tr!("This design is in the trash."));
             cx.notify();
         }
     }
@@ -288,7 +291,7 @@ impl DiagramScreen {
         let has_server = self.server.is_some();
         let has_database = matches!(self.shown, Shown::Database { .. });
         let current = self.design().map(|view| view.read(cx).name());
-        let label = current.clone().unwrap_or_else(|| "Database".to_owned());
+        let label = current.clone().unwrap_or_else(|| tr!("Database"));
         Button::new("diagram-menu").ghost().small().label(label).dropdown_caret(true).dropdown_menu(
             move |menu, _, _| {
                 let on_click = |action: fn(&mut Self, &mut Window, &mut Context<Self>)| {
@@ -299,7 +302,7 @@ impl DiagramScreen {
                 };
                 let mut menu = menu.min_w(px(220.)).max_h(px(420.)).scrollable(true);
                 if has_server {
-                    let item = PopupMenuItem::new("Database").checked(current.is_none());
+                    let item = PopupMenuItem::new(tr!("Database")).checked(current.is_none());
                     menu = menu.item(item.on_click(on_click(|screen, _, cx| screen.read(cx)))).separator();
                 }
                 // Read when the menu opens, so a design made elsewhere is there.
@@ -311,16 +314,18 @@ impl DiagramScreen {
                         _ = screen.update(cx, |screen, cx| screen.open_design(design, window, cx));
                     }));
                 }
-                menu = menu.separator().item(PopupMenuItem::new("New design").icon(IconName::Plus).on_click(
-                    on_click(|screen, window, cx| screen.create_design("Untitled", "", window, cx)),
-                ));
+                menu = menu.separator().item(
+                    PopupMenuItem::new(tr!("New design")).icon(IconName::Plus).on_click(on_click(
+                        |screen, window, cx| screen.create_design(&tr!("Untitled"), "", window, cx),
+                    )),
+                );
                 menu = menu.item(
-                    PopupMenuItem::new("Open DBML or SQL…")
+                    PopupMenuItem::new(tr!("Open DBML or SQL…"))
                         .icon(IconName::FolderOpen)
                         .on_click(on_click(Self::open_file)),
                 );
                 if has_database {
-                    let item = PopupMenuItem::new("New design from this database").icon(IconName::Copy);
+                    let item = PopupMenuItem::new(tr!("New design from this database")).icon(IconName::Copy);
                     menu = menu.item(item.on_click(on_click(Self::create_from_database)));
                 }
                 menu
@@ -335,7 +340,7 @@ impl DiagramScreen {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if database.design.tables.is_empty() {
-            return message("This database has no tables", "", cx).into_any_element();
+            return message(tr!("This database has no tables"), "", cx).into_any_element();
         }
         tools.read(cx).canvas().clone().into_any_element()
     }
@@ -353,7 +358,7 @@ impl Render for DiagramScreen {
             Shown::Reading(_) => (None, message("", "", cx).child(Spinner::new()).into_any_element()),
             Shown::Failed(error) => {
                 let retry = retry_button(cx.listener(|screen, _, _, cx| screen.read(cx)));
-                let content = message("No diagram", error.clone(), cx);
+                let content = message(tr!("No diagram"), error.clone(), cx);
                 let content = if self.server.is_some() { content.child(retry) } else { content };
                 (None, content.into_any_element())
             }

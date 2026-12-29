@@ -110,7 +110,10 @@ impl<Input: BufRead> ScriptReader<Input> {
             }
             text.extend_from_slice(&line);
             if text.len() > MAX_STATEMENT_BYTES {
-                bail!("The statement at line {start_line} is too long. A quote may be missing there");
+                bail!(said!(
+                    "The statement at line %{start_line} is too long. A quote may be missing there",
+                    start_line
+                ));
             }
         }
     }
@@ -127,7 +130,7 @@ impl<Input: BufRead> ScriptReader<Input> {
         self.bytes_read += read as u64;
         self.line += 1;
         if read == 0 {
-            bail!("The file ends in the middle of the rows of a table");
+            bail!(said!("The file ends in the middle of the rows of a table"));
         }
         let is_end = matches!(line.as_slice(), b"\\.\n" | b"\\.\r\n" | b"\\.");
         Ok((!is_end).then_some(line))
@@ -215,7 +218,11 @@ impl<Input: BufRead> ScriptReader<Input> {
         if matches!(command, "\\restrict" | "\\unrestrict") {
             return Ok(());
         }
-        bail!("Line {} is a command of the psql program ({command}), not SQL", self.line)
+        bail!(said!(
+            "Line %{line} is a command of the psql program (%{command}), not SQL",
+            line = self.line,
+            command
+        ))
     }
 
     fn finish(
@@ -230,7 +237,7 @@ impl<Input: BufRead> ScriptReader<Input> {
         }
         // Running half a statement could do something else than the whole one.
         if !matches!(inside, Inside::Code | Inside::LineComment) {
-            bail!("The statement at line {start_line} never closes a quote or comment");
+            bail!(said!("The statement at line %{start_line} never closes a quote or comment", start_line));
         }
         Ok(Some(Statement { line: start_line, text: decode(text, start_line)? }))
     }
@@ -239,7 +246,7 @@ impl<Input: BufRead> ScriptReader<Input> {
 fn decode(text: Vec<u8>, line: u64) -> Result<String> {
     match String::from_utf8(text) {
         Ok(text) => Ok(text.trim().to_owned()),
-        Err(_) => bail!("The statement at line {line} is not UTF-8"),
+        Err(_) => bail!(said!("The statement at line %{line} is not UTF-8", line)),
     }
 }
 

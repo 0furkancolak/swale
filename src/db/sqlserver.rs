@@ -150,7 +150,7 @@ impl SqlServer {
         let (config, host, port) = connection_config(url, password)?;
         let opened = timeout(CONNECT_TIMEOUT, open(config, host, port)).await;
         let mut client =
-            opened.map_err(|_| anyhow!("The server did not answer in time"))?.map_err(describe)?;
+            opened.map_err(|_| anyhow!(said!("The server did not answer in time")))?.map_err(describe)?;
         execute(&mut client, SESSION_SETUP).await.map_err(describe)?;
         Ok(Self { client: Mutex::new(client), stop: Notify::new(), is_closed: AtomicBool::new(false) })
     }
@@ -161,7 +161,7 @@ impl SqlServer {
 
     pub async fn current_database(&self) -> Result<String> {
         let rows = self.rows("SELECT DB_NAME()").await?;
-        text(rows.first().context("The server did not name the database")?, 0)
+        text(rows.first().context(said!("The server did not name the database"))?, 0)
     }
 
     pub async fn databases(&self) -> Result<Vec<String>> {
@@ -199,7 +199,11 @@ impl SqlServer {
             .await?;
         let columns = columns.iter().map(read_column).collect::<Result<Vec<_>>>()?;
         if columns.is_empty() {
-            bail!("{}.{} no longer exists or has no columns", relation.schema, relation.name);
+            bail!(said!(
+                "%{schema}.%{relation} no longer exists or has no columns",
+                schema = relation.schema,
+                relation = relation.name
+            ));
         }
         let key = self
             .rows(&format!(
@@ -264,9 +268,12 @@ impl SqlServer {
         }
         match outcome {
             Outcome::Answered(answer) => answer.map_err(describe),
-            Outcome::Cancelled => bail!("The statement was cancelled"),
+            Outcome::Cancelled => bail!(said!("The statement was cancelled")),
             Outcome::TimedOut => {
-                bail!("The statement took longer than {} seconds", time_limit().as_secs())
+                bail!(said!(
+                    "The statement took longer than %{seconds} seconds",
+                    seconds = time_limit().as_secs()
+                ))
             }
         }
     }
@@ -274,7 +281,7 @@ impl SqlServer {
 
 /// The configuration, with the host and port to connect to.
 fn connection_config(url: &str, password: Option<&str>) -> Result<(Config, String, u16)> {
-    let pasted = connection_url::parse(url).context("This is not a valid connection URL")?;
+    let pasted = connection_url::parse(url).context(said!("This is not a valid connection URL"))?;
     let url = pasted.url;
     let password = password.map(str::to_owned).or(pasted.password).unwrap_or_default();
     let host = url.host.trim_matches(['[', ']']).to_owned();
@@ -293,7 +300,7 @@ fn connection_config(url: &str, password: Option<&str>) -> Result<(Config, Strin
         config.trust_cert();
     }
     if let Some((name, value)) = url.other_options.first() {
-        bail!("Swale does not know the option {name}={value}");
+        bail!(said!("Swale does not know the option %{option}", option = format!("{name}={value}")));
     }
     Ok((config, host, url.port.unwrap_or(Engine::SqlServer.default_port())))
 }
@@ -350,7 +357,9 @@ async fn read_answer(
 fn describe(error: Error) -> anyhow::Error {
     match error {
         Error::Server(answer) => anyhow!("{}", answer.message()),
-        Error::Io { kind: IoErrorKind::UnexpectedEof, .. } => anyhow!("The server closed the connection"),
+        Error::Io { kind: IoErrorKind::UnexpectedEof, .. } => {
+            anyhow!(said!("The server closed the connection"))
+        }
         Error::Io { message, .. } => anyhow!("{message}"),
         other => anyhow!("{other}"),
     }
@@ -360,14 +369,19 @@ fn check_reads_only(statement: &str) -> Result<()> {
     check_has_no_writing_words(statement)?;
     let words = words(statement)?;
     if !words.first().is_some_and(|first| READING_STARTS.contains(&first.as_str())) {
-        bail!("Swale only runs statements that read, starting with {}", READING_STARTS.join(", "));
+        bail!(said!(
+            "Swale only runs statements that read, starting with %{words}",
+            words = READING_STARTS.join(", ")
+        ));
     }
     Ok(())
 }
 
 fn check_has_no_writing_words(text: &str) -> Result<()> {
     match words(text)?.into_iter().find(|word| WRITING_WORDS.contains(&word.as_str())) {
-        Some(word) => bail!("Swale only runs statements that read, and this one contains {word}"),
+        Some(word) => {
+            bail!(said!("Swale only runs statements that read, and this one contains %{word}", word))
+        }
         None => Ok(()),
     }
 }
@@ -655,7 +669,7 @@ fn write_decimal(number: Numeric) -> String {
 }
 
 fn text(row: &Row, index: usize) -> Result<String> {
-    row.get(index).cloned().flatten().context("The server left out a value it always sends")
+    row.get(index).cloned().flatten().context(said!("The server left out a value it always sends"))
 }
 
 #[cfg(test)]

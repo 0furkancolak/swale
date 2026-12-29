@@ -99,7 +99,7 @@ impl KeyValue {
         let server = self.grid.read(cx).delegate().source.as_ref().map(|source| source.server.clone());
         let is_first_page = start.is_none();
         let content = runtime::spawn(cx, async move {
-            let server = server.ok_or_else(|| anyhow::anyhow!("There is no connection"))?;
+            let server = server.ok_or_else(|| anyhow::anyhow!(said!("There is no connection")))?;
             server.key_content(&name, &kind, start.as_deref()).await
         });
         cx.spawn_in(window, async move |view, cx| {
@@ -148,7 +148,7 @@ impl KeyValue {
                     cx.notify();
                 });
             }
-            Ok(KeyContent::Text { .. }) => *error = Some("The type of this key changed. Reload it".into()),
+            Ok(KeyContent::Text { .. }) => *error = Some(tr!("The type of this key changed. Reload it")),
             Err(problem) => *error = Some(format!("{problem:#}")),
         }
     }
@@ -175,14 +175,14 @@ impl KeyValue {
         let facts = format!("{}, {size}", kind_label(&shown.kind));
         let is_ttl_edited = grid.is_edited(shown.row, TTL_COLUMN);
         let ttl = match grid.text(shown.row, TTL_COLUMN).parse() {
-            Ok(seconds) => format!("Expires in {}", format_seconds(seconds)),
-            Err(_) => "Never expires".to_owned(),
+            Ok(seconds) => tr!("Expires in %{time}", time = format_seconds(seconds)),
+            Err(_) => tr!("Never expires"),
         };
         let ttl = Button::new("key-ttl")
             .ghost()
             .xsmall()
             .label(ttl)
-            .tooltip("Change when this key expires")
+            .tooltip(tr!("Change when this key expires"))
             .when(is_ttl_edited, |this| this.text_color(theme::number()))
             .on_click(cx.listener(|view, _, window, cx| view.edit(TTL_COLUMN, window, cx)));
         let edit = if matches!(shown.kind.as_str(), "string" | "hash") {
@@ -190,11 +190,11 @@ impl KeyValue {
                 .ghost()
                 .small()
                 .icon(IconName::Pencil)
-                .tooltip("Edit the value")
+                .tooltip(tr!("Edit the value"))
                 .on_click(cx.listener(|view, _, window, cx| view.edit(VALUE_COLUMN, window, cx)))
                 .into_any_element()
         } else {
-            let reason = format!("Change a {} with its commands in a query", kind_label(&shown.kind));
+            let reason = tr!("Change a %{kind} with its commands in a query", kind = kind_label(&shown.kind));
             h_flex()
                 .id("key-read-only")
                 .flex_shrink_0()
@@ -202,7 +202,7 @@ impl KeyValue {
                 .text_xs()
                 .text_color(muted)
                 .child(Icon::new(IconName::Lock).xsmall())
-                .child(Label::new("Read only").id("read-only"))
+                .child(Label::new(tr!("Read only")).id("read-only"))
                 .tooltip(move |window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new(reason.clone()).build(window, cx)
                 })
@@ -245,13 +245,13 @@ impl KeyValue {
             }
             Content::Text { editor, is_cut } => {
                 let text = Editor::new(editor)
-                    .aria_label("Value")
+                    .aria_label(tr!("Value"))
                     .readonly(true)
                     .appearance(false)
                     .h_full()
                     .text_xs()
                     .font_family(cx.theme().mono_font_family.clone());
-                let hint = is_cut.then(|| foot(cx).child("Only the start is shown"));
+                let hint = is_cut.then(|| foot(cx).child(tr!("Only the start is shown")));
                 v_flex()
                     .size_full()
                     .child(div().flex_1().min_h_0().child(text))
@@ -263,11 +263,11 @@ impl KeyValue {
                 let loaded = self.items.read(cx).delegate().row_count();
                 let words = words_for(&shown.kind);
                 let count = if next.is_some() {
-                    format!(
-                        "{} of {} {}",
-                        group_thousands(loaded as u64),
-                        group_thousands(*total),
-                        words.many
+                    tr!(
+                        "%{loaded} of %{total} %{many}",
+                        loaded = group_thousands(loaded as u64),
+                        total = group_thousands(*total),
+                        many = tr!(words.many)
                     )
                 } else {
                     format!("{} {}", group_thousands(loaded as u64), words.for_count(loaded as u64))
@@ -276,7 +276,7 @@ impl KeyValue {
                     Button::new("load-more-items")
                         .ghost()
                         .xsmall()
-                        .label("Load more")
+                        .label(tr!("Load more"))
                         .loading(more.is_some())
                         .on_click(cx.listener(|view, _, window, cx| view.load_more(window, cx)))
                 });
@@ -291,7 +291,7 @@ impl KeyValue {
                 let row = shown.row;
                 let retry =
                     cx.listener(move |view, _: &ClickEvent, window, cx| view.show(Some(row), window, cx));
-                message("This key could not be read", error.clone(), cx)
+                message(tr!("This key could not be read"), error.clone(), cx)
                     .child(retry_button(retry))
                     .into_any_element()
             }
@@ -307,7 +307,7 @@ impl Render for KeyValue {
                 let content = self.render_content(shown, cx);
                 v_flex().size_full().child(header).child(div().flex_1().min_h_0().child(content))
             }
-            None => message("No key selected", "Choose a key to see what it holds.", cx),
+            None => message(tr!("No key selected"), tr!("Choose a key to see what it holds."), cx),
         };
         div().size_full().border_l_1().border_color(cx.theme().border).child(content)
     }

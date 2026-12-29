@@ -48,7 +48,11 @@ impl SimilarPoints {
     ) -> Self {
         let found = cx.new(|cx| new_grid_state(window, cx));
         let points = points.read(cx).delegate();
-        let title = format!("Most similar to {}, by {}", points.text(row, 0), points.column_name(vector));
+        let title = tr!(
+            "Most similar to %{row}, by %{vector}",
+            row = points.text(row, 0),
+            vector = points.column_name(vector)
+        );
         let state = match &points.source {
             Some(source) => {
                 let (source, vector) = (source.clone(), points.columns[vector].clone());
@@ -71,7 +75,7 @@ impl SimilarPoints {
                 });
                 State::Searching { _task: task }
             }
-            None => State::Failed("There is no connection".to_owned()),
+            None => State::Failed(tr!("There is no connection")),
         };
         Self { title, state, found }
     }
@@ -83,7 +87,7 @@ impl Render for SimilarPoints {
             .ghost()
             .small()
             .icon(IconName::X)
-            .tooltip("Back to all points")
+            .tooltip(tr!("Back to all points"))
             .on_click(cx.listener(|_, _, _, cx| cx.emit(SimilarClosed)));
         let header =
             bar(cx).child(div().flex_1().min_w_0().truncate().child(self.title.clone())).child(close);
@@ -95,7 +99,7 @@ impl Render for SimilarPoints {
                 grid_scope(&self.found, cx).size_full().child(data_table(&self.found, cx)).into_any_element()
             }
             State::Failed(error) => {
-                message("Similar points could not be found", error.clone(), cx).into_any_element()
+                message(tr!("Similar points could not be found"), error.clone(), cx).into_any_element()
             }
         };
         v_flex()

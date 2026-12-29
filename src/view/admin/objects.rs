@@ -84,8 +84,9 @@ impl EventEmitter<StructureChanged> for ObjectsView {}
 
 impl ObjectsView {
     pub fn new(server: Arc<Server>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let (search, searching) = text_field("", "Find", window, cx, |view: &mut Self, cx| view.filter(cx));
-        let (name, naming) = text_field("", "Name", window, cx, |_: &mut Self, cx| cx.notify());
+        let (search, searching) =
+            text_field("", tr!("Find"), window, cx, |view: &mut Self, cx| view.filter(cx));
+        let (name, naming) = text_field("", tr!("Name"), window, cx, |_: &mut Self, cx| cx.notify());
         let mut view = Self {
             server,
             objects: Vec::new(),
@@ -189,7 +190,7 @@ impl ObjectsView {
         } else {
             Definition::None
         };
-        let next_value = cx.new(|cx| InputState::new(window, cx).placeholder("Next value"));
+        let next_value = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Next value")));
         self.detail = Detail::Existing { object, definition, next_value };
         cx.notify();
     }
@@ -299,7 +300,7 @@ impl ObjectsView {
     fn restart_sequence(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Detail::Existing { object, next_value, .. } = &self.detail else { return };
         let Ok(next_value) = text_of(next_value, cx).parse() else {
-            self.error = Some("The next value has to be a whole number".into());
+            self.error = Some(tr!("The next value has to be a whole number"));
             return cx.notify();
         };
         let steps = objects::restart_sequence(&object.schema, &object.name, next_value);
@@ -311,15 +312,15 @@ impl ObjectsView {
     fn render_new_menu(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let view = cx.weak_entity();
         let kinds = Kind::creatable(self.server.engine());
-        Button::new("new-object").ghost().small().label("New").dropdown_caret(true).dropdown_menu(
+        Button::new("new-object").ghost().small().label(tr!("New")).dropdown_caret(true).dropdown_menu(
             move |menu, _, _| {
                 let table_view = view.clone();
-                let table = PopupMenuItem::new("Table").on_click(move |_, window, cx| {
+                let table = PopupMenuItem::new(tr!("Table")).on_click(move |_, window, cx| {
                     _ = table_view.update(cx, |view, cx| view.open_table(None, window, cx));
                 });
                 kinds.iter().fold(menu.item(table), |menu, kind| {
                     let view = view.clone();
-                    menu.item(PopupMenuItem::new(kind.label()).on_click(move |_, window, cx| {
+                    menu.item(PopupMenuItem::new(tr!(kind.label())).on_click(move |_, window, cx| {
                         _ = view.update(cx, |view, cx| view.open_new(*kind, window, cx));
                     }))
                 })
@@ -345,7 +346,7 @@ impl ObjectsView {
             } else {
                 format!("{}.{}", object.schema, object.name)
             };
-            let kind = object.kind.label();
+            let kind = tr!(object.kind.label());
             let row = h_flex()
                 .id(row)
                 .role(Role::Button)
@@ -367,7 +368,7 @@ impl ObjectsView {
     }
 
     fn render_list(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let search = Input::new(&self.search).id("find-object").aria_label("Find an object").small();
+        let search = Input::new(&self.search).id("find-object").aria_label(tr!("Find an object")).small();
         let content = self.loading.render(cx).unwrap_or_else(|| {
             uniform_list("objects", self.shown.len(), cx.processor(Self::render_rows))
                 .size_full()
@@ -405,20 +406,20 @@ impl ObjectsView {
         let create = Button::new("create")
             .primary()
             .small()
-            .label("Review")
+            .label(tr!("Review"))
             .disabled(text_of(&self.name, cx).is_empty())
             .on_click(cx.listener(|view, _, window, cx| view.create(window, cx)));
         let header = bar(cx)
-            .child(div().flex_shrink_0().child(format!("New {}", kind.label().to_lowercase())))
+            .child(div().flex_shrink_0().child(tr!("New %{kind}", kind = kind.noun())))
             .children(schemas)
-            .child(Input::new(&self.name).id("object-name").aria_label("Name").small().max_w(px(280.)))
+            .child(Input::new(&self.name).id("object-name").aria_label(tr!("Name")).small().max_w(px(280.)))
             .child(div().flex_1())
             .child(create);
         let query = (kind == Kind::View).then(|| {
             v_flex()
                 .flex_1()
                 .min_h_0()
-                .child(heading("SELECT that fills the view", cx).px_3().py_2())
+                .child(heading(tr!("SELECT that fills the view"), cx).px_3().py_2())
                 .child(div().flex_1().min_h_0().child(Editor::new(query).bordered(false).size_full()))
         });
         v_flex().size_full().child(header).children(self.render_error(cx)).children(query).into_any_element()
@@ -427,19 +428,19 @@ impl ObjectsView {
     fn render_drop_menu(&self, object: &Object, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let view = cx.weak_entity();
         let can_drop_dependents = self.server.engine() == Engine::Postgres && object.kind != Kind::Database;
-        Button::new("drop").ghost().small().label("Drop").dropdown_caret(true).dropdown_menu(
+        Button::new("drop").ghost().small().label(tr!("Drop")).dropdown_caret(true).dropdown_menu(
             move |menu, _, _| {
-                let item = |label: &'static str, dependents: Dependents| {
+                let item = |label: String, dependents: Dependents| {
                     let view = view.clone();
                     PopupMenuItem::new(label).on_click(move |_, window, cx| {
                         _ = view.update(cx, |view, cx| view.drop_object(dependents, window, cx));
                     })
                 };
-                let menu = menu.item(item("Drop", Dependents::Refuse));
+                let menu = menu.item(item(tr!("Drop"), Dependents::Refuse));
                 if !can_drop_dependents {
                     return menu;
                 }
-                menu.item(item("Drop with everything that uses it", Dependents::DropToo))
+                menu.item(item(tr!("Drop with everything that uses it"), Dependents::DropToo))
             },
         )
     }
@@ -458,19 +459,24 @@ impl ObjectsView {
             Button::new("rename")
                 .ghost()
                 .small()
-                .label("Rename")
+                .label(tr!("Rename"))
                 .disabled(!is_renamed)
                 .on_click(cx.listener(|view, _, window, cx| view.rename(window, cx)))
         });
         let edit_table = (object.kind == Kind::Table).then(|| {
             let name = (object.schema.clone(), object.name.clone());
-            Button::new("edit-table").primary().small().icon(IconName::Pencil).label("Edit table").on_click(
-                cx.listener(move |view, _, window, cx| view.open_table(Some(name.clone()), window, cx)),
-            )
+            Button::new("edit-table")
+                .primary()
+                .small()
+                .icon(IconName::Pencil)
+                .label(tr!("Edit table"))
+                .on_click(
+                    cx.listener(move |view, _, window, cx| view.open_table(Some(name.clone()), window, cx)),
+                )
         });
-        let name = Input::new(&self.name).id("object-name").aria_label("Name").small().max_w(px(280.));
+        let name = Input::new(&self.name).id("object-name").aria_label(tr!("Name")).small().max_w(px(280.));
         let header = bar(cx)
-            .child(div().flex_shrink_0().child(object.kind.label()))
+            .child(div().flex_shrink_0().child(tr!(object.kind.label())))
             .child(name.disabled(!can_rename))
             .children(rename)
             .child(div().flex_1())
@@ -480,7 +486,7 @@ impl ObjectsView {
             Definition::None => self.render_facts(object, next_value, cx),
             Definition::Reading(_) => div().into_any_element(),
             Definition::Failed(error) => {
-                message("The definition could not be read", error.clone(), cx).into_any_element()
+                message(tr!("The definition could not be read"), error.clone(), cx).into_any_element()
             }
             Definition::Read { original, editor, is_gone } => {
                 self.render_definition(original, editor, *is_gone, cx)
@@ -503,11 +509,11 @@ impl ObjectsView {
         let sequence =
             self.sequences.iter().find(|item| item.schema == object.schema && item.name == object.name);
         let Some(sequence) = sequence else { return div().into_any_element() };
-        let last_value = sequence.last_value.as_deref().unwrap_or("Not used yet");
+        let last_value = sequence.last_value.clone().unwrap_or_else(|| tr!("Not used yet"));
         let facts = [
-            ("Last value", last_value.to_owned()),
-            ("Step", sequence.increment.clone()),
-            ("Highest value", sequence.maximum.clone()),
+            (tr!("Last value"), last_value.to_owned()),
+            (tr!("Step"), sequence.increment.clone()),
+            (tr!("Highest value"), sequence.maximum.clone()),
         ];
         let facts = facts.map(|(label, value)| {
             h_flex()
@@ -519,12 +525,12 @@ impl ObjectsView {
         let restart = h_flex()
             .pt_2()
             .gap_2()
-            .child(Input::new(next_value).id("next-value").aria_label("Next value").small().w(px(160.)))
+            .child(Input::new(next_value).id("next-value").aria_label(tr!("Next value")).small().w(px(160.)))
             .child(
                 Button::new("restart")
                     .outline()
                     .small()
-                    .label("Restart")
+                    .label(tr!("Restart"))
                     .on_click(cx.listener(|view, _, window, cx| view.restart_sequence(window, cx))),
             );
         v_flex().px_3().py_2().text_sm().children(facts).child(restart).into_any_element()
@@ -541,9 +547,9 @@ impl ObjectsView {
         let engine = self.server.engine();
         let has_no_replace = !original.to_ascii_uppercase().starts_with("CREATE OR REPLACE");
         let note = if is_gone {
-            Some("The server no longer has this object. Its last text is here and can be saved again.")
+            Some(tr!("The server no longer has this object. Its last text is here and can be saved again."))
         } else if engine == Engine::MySql && has_no_replace {
-            Some("MySQL drops the old one before it makes the new one, so there is a moment without it.")
+            Some(tr!("MySQL drops the old one before it makes the new one, so there is a moment without it."))
         } else {
             None
         };
@@ -555,7 +561,7 @@ impl ObjectsView {
                 Button::new("restore-text")
                     .ghost()
                     .small()
-                    .label("Undo edits")
+                    .label(tr!("Undo edits"))
                     .disabled(!is_edited)
                     .on_click(cx.listener(|view, _, window, cx| view.restore_text(window, cx))),
             )
@@ -563,7 +569,7 @@ impl ObjectsView {
                 Button::new("save-definition")
                     .primary()
                     .small()
-                    .label("Review")
+                    .label(tr!("Review"))
                     .disabled(!is_edited && !is_gone)
                     .on_click(cx.listener(|view, _, window, cx| view.save_definition(window, cx))),
             );
@@ -578,8 +584,10 @@ impl ObjectsView {
 impl Render for ObjectsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let detail = match &self.detail {
-            Detail::Nothing => message("Nothing is open", "Choose an object to rename, edit or drop it.", cx)
-                .into_any_element(),
+            Detail::Nothing => {
+                message(tr!("Nothing is open"), tr!("Choose an object to rename, edit or drop it."), cx)
+                    .into_any_element()
+            }
             Detail::Table(form) => form.clone().into_any_element(),
             Detail::New { kind, schema, query } => self.render_new(*kind, schema, query, cx),
             Detail::Existing { object, definition, next_value } => {

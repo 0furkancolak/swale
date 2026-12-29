@@ -40,16 +40,16 @@ pub enum Effect {
 
 impl Effect {
     /// None when there is nothing to know.
-    pub fn warning(self) -> Option<&'static str> {
+    pub fn warning(self) -> Option<String> {
         match self {
             Self::Quick => None,
-            Self::Slow => Some("Takes long on a large table. Reading and writing go on."),
-            Self::BlocksWrites => Some("Nobody can write to the table until this is done."),
-            Self::BlocksEverything => Some("Nobody can read or write the table until this is done."),
-            Self::Rewrites => Some(
+            Self::Slow => Some(tr!("Takes long on a large table. Reading and writing go on.")),
+            Self::BlocksWrites => Some(tr!("Nobody can write to the table until this is done.")),
+            Self::BlocksEverything => Some(tr!("Nobody can read or write the table until this is done.")),
+            Self::Rewrites => Some(tr!(
                 "Writes the whole table again. Nobody can read or write it until this is done, and it needs as much \
-                 free space as the table has.",
-            ),
+                 free space as the table has."
+            )),
         }
     }
 }
@@ -99,21 +99,21 @@ async fn run_approved(server: &Server, steps: &[Step]) -> Result<()> {
             if let Err(error) = session.execute(&step.statement).await {
                 // A connection that broke takes its transaction with it.
                 _ = session.rollback().await;
-                return Err(error).context(failure(index, steps.len(), "Nothing was changed"));
+                return Err(error).context(failure(index, steps.len(), &tr!("Nothing was changed")));
             }
         }
         return session.commit().await;
     }
     for (index, step) in steps.iter().enumerate() {
-        let stays = if index == 0 { "Nothing before it ran" } else { "The steps before it stay" };
-        session.execute(&step.statement).await.with_context(|| failure(index, steps.len(), stays))?;
+        let stays = if index == 0 { tr!("Nothing before it ran") } else { tr!("The steps before it stay") };
+        session.execute(&step.statement).await.with_context(|| failure(index, steps.len(), &stays))?;
     }
     Ok(())
 }
 
 fn failure(index: usize, count: usize, consequence: &str) -> String {
     if count == 1 {
-        return "The server refused it".into();
+        return tr!("The server refused it");
     }
-    format!("Step {} of {count} failed. {consequence}", index + 1)
+    tr!("Step %{index} of %{count} failed. %{consequence}", index = index + 1, count, consequence)
 }

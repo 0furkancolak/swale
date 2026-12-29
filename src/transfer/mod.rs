@@ -90,7 +90,7 @@ async fn receive(
     while let Some(batch) = input.recv().await {
         if progress.is_stopped() {
             load.undo().await?;
-            bail!("Stopped. Nothing was kept");
+            bail!(said!("Stopped. Nothing was kept"));
         }
         let written = match batch {
             Ok(batch) => load.write(&batch.records).await,

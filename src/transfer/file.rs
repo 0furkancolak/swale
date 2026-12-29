@@ -99,7 +99,7 @@ struct Counted<'a, Input> {
 impl<Input: Read> Read for Counted<'_, Input> {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
         if self.progress.is_stopped() {
-            return Err(std::io::Error::other("Stopped"));
+            return Err(std::io::Error::other(tr!("Stopped")));
         }
         let read = self.input.read(buffer)?;
         self.progress.bytes_read.fetch_add(read as u64, Ordering::Relaxed);
@@ -109,7 +109,7 @@ impl<Input: Read> Read for Counted<'_, Input> {
 
 /// Reads all of the file with little memory. Blocks, so it needs a thread of its own.
 pub fn inspect(path: &Path, format: Format, progress: &Progress) -> Result<Inspection> {
-    let metadata = path.metadata().with_context(|| format!("Could not read {}", path.display()))?;
+    let metadata = path.metadata().with_context(|| said!("Could not read %{path}", path = path.display()))?;
     let mut names: Vec<String> = Vec::new();
     let mut detectors: Vec<Detector> = Vec::new();
     let mut preview: Vec<Row> = Vec::new();
@@ -119,7 +119,7 @@ pub fn inspect(path: &Path, format: Format, progress: &Progress) -> Result<Inspe
         Format::Csv { delimiter, header } => {
             let mut reader = csv_reader(path, delimiter, progress)?;
             let mut next = reader.next_record()?;
-            let Some(first) = &next else { bail!("The file is empty") };
+            let Some(first) = &next else { bail!(said!("The file is empty")) };
             names = (1..=first.values.len()).map(|number| format!("column_{number}")).collect();
             reader.keeps_empty_lines = names.len() == 1;
             if header == Header::FirstLine {
@@ -222,10 +222,12 @@ impl Inspection {
         progress: &Progress,
         send: &mut dyn FnMut(Record) -> Result<ControlFlow<()>>,
     ) -> Result<()> {
-        let metadata =
-            self.path.metadata().with_context(|| format!("Could not read {}", self.path.display()))?;
+        let metadata = self
+            .path
+            .metadata()
+            .with_context(|| said!("Could not read %{path}", path = self.path.display()))?;
         let is_same = metadata.len() == self.size && metadata.modified().ok() == self.changed;
-        ensure!(is_same, "The file changed since it was looked at. Choose it again");
+        ensure!(is_same, said!("The file changed since it was looked at. Choose it again"));
         progress.bytes_read.store(0, Ordering::Relaxed);
         match self.format {
             Format::Csv { delimiter, header } => {
@@ -273,7 +275,7 @@ fn choose(record: Record, chosen: &[usize]) -> Record {
 }
 
 fn open(path: &Path) -> Result<File> {
-    File::open(path).with_context(|| format!("Could not open {}", path.display()))
+    File::open(path).with_context(|| said!("Could not open %{path}", path = path.display()))
 }
 
 fn counted<'a>(path: &Path, progress: &'a Progress) -> Result<BufReader<Counted<'a, File>>> {

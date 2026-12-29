@@ -52,11 +52,11 @@ pub struct Qdrant {
 
 impl Qdrant {
     pub async fn connect(url: &str, password: Option<&str>) -> Result<Self> {
-        let url = Url::parse(url).context("This is not a valid connection URL")?;
+        let url = Url::parse(url).context(said!("This is not a valid connection URL"))?;
         let mut headers = HeaderMap::new();
         if let Some(api_key) = password.or(url.password()).filter(|key| !key.is_empty()) {
             let mut api_key =
-                HeaderValue::from_str(api_key).context("The API key has characters it cannot have")?;
+                HeaderValue::from_str(api_key).context(said!("The API key has characters it cannot have"))?;
             api_key.set_sensitive(true);
             headers.insert("api-key", api_key);
         }
@@ -130,7 +130,7 @@ impl Qdrant {
         match position {
             Position::Start => {}
             Position::Cursor(next) => request["offset"] = point_id(next),
-            _ => bail!("Qdrant pages start from a point"),
+            _ => bail!(said!("Qdrant pages start from a point")),
         }
         let answer = self.until_cancelled(self.points(&table.relation.name, "scroll", &request)).await?;
         let next = cell_text(&answer["next_page_offset"]).map(Position::Cursor);
@@ -150,11 +150,11 @@ impl Qdrant {
     /// Accepts any method and path, with a JSON body when there is one.
     pub(in crate::db) async fn run_and_change(&self, statement: &str, max_rows: usize) -> Result<Changed> {
         let (method, url, body) = split_request(&self.base, statement)?;
-        let method =
-            Method::from_bytes(method.as_bytes()).context("Start with GET, POST, PUT, PATCH or DELETE")?;
+        let method = Method::from_bytes(method.as_bytes())
+            .context(said!("Start with GET, POST, PUT, PATCH or DELETE"))?;
         let mut request = self.client.request(method, url);
         if !body.trim().is_empty() {
-            let body: Value = serde_json::from_str(body).context("The body is not valid JSON")?;
+            let body: Value = serde_json::from_str(body).context(said!("The body is not valid JSON"))?;
             request = request.json(&body);
         }
         let result = answer_rows(self.until_cancelled(self.send(request)).await?, max_rows);
@@ -165,9 +165,9 @@ impl Qdrant {
         let locked = |reason: &str| ColumnRules { locked: Some(reason.into()), ..ColumnRules::default() };
         let rules = table.columns.iter().map(|column| match column.data_type.as_str() {
             PAYLOAD => ColumnRules { is_preview: true, ..ColumnRules::default() },
-            FIELD => locked("Edit this field in the payload column."),
-            ID => locked("The id of a point never changes."),
-            _ => locked("Vectors are written by the program that makes them."),
+            FIELD => locked(&tr!("Edit this field in the payload column.")),
+            ID => locked(&tr!("The id of a point never changes.")),
+            _ => locked(&tr!("Vectors are written by the program that makes them.")),
         });
         Ok(Access::Editable(EditRules { columns: rules.collect(), can_add_rows: false }))
     }
@@ -175,10 +175,10 @@ impl Qdrant {
     /// The payload as readable JSON.
     pub async fn whole_value(&self, table: &Table, key: &[String], column: usize) -> Result<Option<String>> {
         if table.columns[column].data_type != PAYLOAD {
-            bail!("Only the payload can be edited here");
+            bail!(said!("Only the payload can be edited here"));
         }
         let points = self.points_by_id(table, std::slice::from_ref(&key), &[]).await?;
-        let point = points.first().context("This point no longer exists")?;
+        let point = points.first().context(said!("This point no longer exists"))?;
         let payload = match &point["payload"] {
             Value::Null => "{}".to_owned(),
             payload => serde_json::to_string_pretty(payload)?,
@@ -222,7 +222,7 @@ impl Qdrant {
         let mut answer = self.send(self.client.post(address).json(&request)).await?;
         match answer["result"].take() {
             Value::Array(points) => Ok(points),
-            _ => bail!("The server did not return the points"),
+            _ => bail!(said!("The server did not return the points")),
         }
     }
 
@@ -260,7 +260,7 @@ impl Qdrant {
     pub async fn point_tree(&self, table: &Table, key: &[String]) -> Result<Node> {
         let vectors = downloaded_vectors(&table.columns, ValueLength::Preview);
         let mut points = self.points_by_id(table, &[key], &vectors).await?;
-        let point = points.first_mut().context("This point no longer exists")?;
+        let point = points.first_mut().context(said!("This point no longer exists"))?;
         let row = read_row(&table.columns, point, ValueLength::Preview);
         let vectors = table.columns.iter().zip(row).filter(|(column, _)| is_vector(column));
         let mut fields: Vec<(String, Node)> = vectors
@@ -279,7 +279,7 @@ impl Qdrant {
         let mut cancelled = pin!(self.cancelled.notified());
         poll_fn(|context| {
             if cancelled.as_mut().poll(context).is_ready() {
-                return Poll::Ready(Err(anyhow!("Cancelled")));
+                return Poll::Ready(Err(anyhow!(said!("Cancelled"))));
             }
             work.as_mut().poll(context)
         })
@@ -289,7 +289,7 @@ impl Qdrant {
     async fn collection_names(&self) -> Result<Vec<String>> {
         let answer = self.send(self.client.get(self.address(&["collections"])?)).await?;
         let collections =
-            answer["result"]["collections"].as_array().context("This is not a Qdrant server")?;
+            answer["result"]["collections"].as_array().context(said!("This is not a Qdrant server"))?;
         let mut names: Vec<String> = collections.iter().filter_map(|item| cell_text(&item["name"])).collect();
         names.sort();
         Ok(names)
@@ -309,7 +309,7 @@ impl Qdrant {
     fn address(&self, segments: &[&str]) -> Result<Url> {
         let mut url = self.base.clone();
         url.path_segments_mut()
-            .map_err(|()| anyhow!("This URL cannot have a path"))?
+            .map_err(|()| anyhow!(said!("This URL cannot have a path")))?
             .clear()
             .extend(segments);
         Ok(url)
@@ -321,7 +321,10 @@ impl Qdrant {
         let mut body = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(describe)? {
             if body.len() + chunk.len() > MAX_ANSWER_BYTES {
-                bail!("The answer is larger than {} MB. Ask for less", MAX_ANSWER_BYTES / 1024 / 1024);
+                bail!(said!(
+                    "The answer is larger than %{size} MB. Ask for less",
+                    size = MAX_ANSWER_BYTES / 1024 / 1024
+                ));
             }
             body.extend_from_slice(&chunk);
         }
@@ -333,7 +336,7 @@ impl Qdrant {
         }
         match cell_text(&answer["status"]["error"]).or(cell_text(&answer)).filter(|text| !text.is_empty()) {
             Some(reason) => bail!("{reason}"),
-            None => bail!("The server answered {status}"),
+            None => bail!(said!("The server answered %{status}", status)),
         }
     }
 }
@@ -341,9 +344,9 @@ impl Qdrant {
 fn base_url(url: &Url) -> Result<Url> {
     let is_secure = url.query_pairs().any(|(name, value)| name == "secure" && value == "true");
     let scheme = if is_secure { "https" } else { "http" };
-    let host = url.host_str().context("The URL has no host")?;
+    let host = url.host_str().context(said!("The URL has no host"))?;
     let port = url.port().unwrap_or(Engine::Qdrant.default_port());
-    Url::parse(&format!("{scheme}://{host}:{port}")).context("This is not a valid connection URL")
+    Url::parse(&format!("{scheme}://{host}:{port}")).context(said!("This is not a valid connection URL"))
 }
 
 fn column(name: &str, data_type: &str) -> Column {
@@ -412,7 +415,7 @@ fn downloaded_vectors(columns: &[Column], length: ValueLength) -> Vec<&str> {
 fn changed_point(change: &Change) -> Result<&StoredRow> {
     match change {
         Change::Update { row, .. } | Change::Delete { row } => Ok(row),
-        Change::Insert { .. } => bail!("A new point needs its vectors, so it cannot be added here"),
+        Change::Insert { .. } => bail!(said!("A new point needs its vectors, so it cannot be added here")),
     }
 }
 
@@ -422,20 +425,20 @@ fn find_point<'a>(points: &'a [Value], key: &[String]) -> Option<&'a Value> {
 
 /// One part of a batch request.
 fn operation(table: &Table, change: &Change) -> Result<Value> {
-    let id = point_id(changed_point(change)?.key.first().context("The row has no id")?);
+    let id = point_id(changed_point(change)?.key.first().context(said!("The row has no id"))?);
     let Change::Update { cells, .. } = change else { return Ok(json!({ "delete": { "points": [id] } })) };
     match cells.as_slice() {
         [cell] if table.columns[cell.column].data_type == PAYLOAD => {
             let payload = parse_payload(cell.value.as_deref().unwrap_or("{}"))?;
             Ok(json!({ "overwrite_payload": { "payload": payload, "points": [id] } }))
         }
-        _ => bail!("Only the payload can be edited here"),
+        _ => bail!(said!("Only the payload can be edited here")),
     }
 }
 
 fn parse_payload(text: &str) -> Result<Value> {
-    let payload: Map<String, Value> =
-        serde_json::from_str(text).context("The payload is not a JSON object like {\"city\": \"Berlin\"}")?;
+    let payload: Map<String, Value> = serde_json::from_str(text)
+        .context(said!("The payload is not a JSON object like {\"city\": \"Berlin\"}"))?;
     Ok(Value::Object(payload))
 }
 
@@ -450,7 +453,9 @@ pub fn statements(table: &Table, changes: &[Change]) -> Result<Vec<String>> {
 
 fn refuse_changed_point(table: &Table, change: &Change, row: &StoredRow, now: Option<&Value>) -> Result<()> {
     let name = edit::name_of(table, change);
-    let Some(now) = now else { bail!("{name} no longer exists on the server, so nothing was saved") };
+    let Some(now) = now else {
+        bail!(said!("%{name} no longer exists on the server, so nothing was saved", name))
+    };
     let is_same = match change {
         Change::Update { cells, .. } => {
             let original = cells.first().and_then(|cell| cell.original.as_deref()).unwrap_or("{}");
@@ -464,7 +469,10 @@ fn refuse_changed_point(table: &Table, change: &Change, row: &StoredRow, now: Op
         }
     };
     if !is_same {
-        bail!("The payload of {name} was changed on the server meanwhile, so nothing was saved");
+        bail!(said!(
+            "The payload of %{name} was changed on the server meanwhile, so nothing was saved",
+            name
+        ));
     }
     Ok(())
 }
@@ -537,7 +545,10 @@ fn points_of(mut answer: Value) -> Vec<Value> {
 /// Qdrant checks the conditions. An empty filter or a list would be read as something else than was meant.
 fn parse_filter(text: &str) -> Result<Value> {
     let filter: Map<String, Value> = serde_json::from_str(text).with_context(|| {
-        format!("The filter is not a JSON object like {}", Engine::Qdrant.filter_example())
+        tr!(
+            "The filter is not a JSON object like %{filter_example}",
+            filter_example = Engine::Qdrant.filter_example()
+        )
     })?;
     Ok(Value::Object(filter))
 }
@@ -558,7 +569,7 @@ fn split_request<'a>(base: &Url, statement: &'a str) -> Result<(String, Url, &'a
     url.set_path(path);
     url.set_query(query);
     if path.is_empty() {
-        bail!("Type GET <path>, or POST /collections/<name>/points/query and a JSON body");
+        bail!(said!("Type GET <path>, or POST /collections/<name>/points/query and a JSON body"));
     }
     Ok((method.to_ascii_uppercase(), url, body))
 }
@@ -571,14 +582,14 @@ fn parse_request(base: &Url, statement: &str) -> Result<Request> {
             let segments: Vec<&str> = url.path_segments().into_iter().flatten().collect();
             if !matches!(segments[..], ["collections", _, "points", call] if READING_POINT_CALLS.contains(&call))
             {
-                bail!(
-                    "Only POST /collections/<name>/points/{{search, query, scroll or count}} reads. This may change data"
-                );
+                bail!(said!(
+                    "Only POST /collections/<name>/points/{search, query, scroll or count} reads. This may change data"
+                ));
             }
-            Ok(Request::Post(url, serde_json::from_str(body).context("The body is not valid JSON")?))
+            Ok(Request::Post(url, serde_json::from_str(body).context(said!("The body is not valid JSON"))?))
         }
-        "PUT" | "PATCH" | "DELETE" => bail!("{method} changes data"),
-        _ => bail!("Type GET <path>, or POST /collections/<name>/points/query and a JSON body"),
+        "PUT" | "PATCH" | "DELETE" => bail!(said!("%{method} changes data", method)),
+        _ => bail!(said!("Type GET <path>, or POST /collections/<name>/points/query and a JSON body")),
     }
 }
 

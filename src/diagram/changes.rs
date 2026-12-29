@@ -121,7 +121,7 @@ fn prepare(design: &Design, dialect: Dialect) -> Result<Design> {
     let enums = design.enums.clone();
     for table in &mut design.tables {
         if table.columns.is_empty() {
-            bail!("{} has no columns", table.name);
+            bail!(said!("%{table} has no columns", table = table.name));
         }
         for column in &mut table.columns {
             if let Some(counting) = counting_type(&column.data_type) {
@@ -255,15 +255,15 @@ fn effect(action: Option<Action>, dialect: Dialect) -> Action {
 
 fn describe(relation: &Relation) -> String {
     let end = |end: &End| format!("{}.{}", end.table, end.columns.join(", "));
-    format!("{} to {}", end(&relation.from), end(&relation.to))
+    tr!("%{from} to %{to}", from = end(&relation.from), to = end(&relation.to))
 }
 
 fn describe_index(table: &Name, index: &Index) -> String {
     let parts = index.parts.iter().map(|part| match &part.value {
         IndexValue::Column(value) | IndexValue::Expression(value) => value.as_str(),
     });
-    let kind = if index.is_unique { "unique index" } else { "index" };
-    format!("{kind} on {table} ({})", parts.collect::<Vec<_>>().join(", "))
+    let kind = if index.is_unique { tr!("unique index") } else { tr!("index") };
+    tr!("%{kind} on %{table} (%{parts})", kind, table, parts = parts.collect::<Vec<_>>().join(", "))
 }
 
 // Finding the steps
@@ -286,7 +286,7 @@ impl Comparison<'_> {
     /// For what SQLite cannot do to a table that exists.
     fn unless_sqlite(&self, risk: Risk) -> Risk {
         if self.dialect == Dialect::Sqlite {
-            return Risk::Impossible("SQLite cannot change this in a table that exists".into());
+            return Risk::Impossible(tr!("SQLite cannot change this in a table that exists"));
         }
         risk
     }
@@ -317,7 +317,7 @@ impl Comparison<'_> {
             let own = |relation: &&Relation| relation.from.table == table.name;
             let relations = wanted.relations.iter().filter(own).cloned().collect();
             let change = Change::CreateTable { table: table.clone(), relations };
-            self.add(format!("Create table {}", table.name), Risk::None, change);
+            self.add(tr!("Create table %{table}", table = table.name), Risk::None, change);
         }
         for (old, new) in &kept {
             self.add_columns(old, new);
@@ -336,17 +336,21 @@ impl Comparison<'_> {
             let links = now.relations.iter().filter(|one| {
                 (one.to.table == table.name || one.from.table == table.name) && one.from.table != one.to.table
             });
-            let mut reason = "All its rows are deleted".to_owned();
+            let mut reason = tr!("All its rows are deleted");
             for link in links {
-                reason.push_str(&format!(". Also removes the relation {}", describe(link)));
+                reason.push_str(&tr!(". Also removes the relation %{link}", link = describe(link)));
             }
-            let title = format!("Drop table {}", table.name);
+            let title = tr!("Drop table %{table}", table = table.name);
             self.add(title, Risk::LosesData(reason), Change::DropTable(table.name.clone()));
         }
         for item in now.enums.iter().filter(|item| !wanted.enums.iter().any(|kept| kept.name == item.name)) {
             if schemas.contains(&item.name.schema) {
-                let risk = Risk::LosesData("Fails while a column still uses it".into());
-                self.add(format!("Drop type {}", item.name), risk, Change::DropEnum(item.name.clone()));
+                let risk = Risk::LosesData(tr!("Fails while a column still uses it"));
+                self.add(
+                    tr!("Drop type %{item}", item = item.name),
+                    risk,
+                    Change::DropEnum(item.name.clone()),
+                );
             }
         }
     }
@@ -414,8 +418,10 @@ impl Comparison<'_> {
             }
             apply_rename(&mut self.now, &rename);
             let title = match &rename {
-                Rename::Table { from, to } => format!("Rename table {from} to {to}"),
-                Rename::Column { table, from, to } => format!("Rename {table}.{from} to {to}"),
+                Rename::Table { from, to } => tr!("Rename table %{from} to %{to}", from, to),
+                Rename::Column { table, from, to } => {
+                    tr!("Rename %{table}.%{from} to %{to}", table, from, to)
+                }
             };
             self.add(title, Risk::None, Change::Rename(rename));
         }
@@ -432,7 +438,7 @@ impl Comparison<'_> {
         known.insert(String::new());
         for schema in names(wanted) {
             if known.insert(schema.clone()) {
-                self.add(format!("Create schema {schema}"), Risk::None, Change::CreateSchema(schema));
+                self.add(tr!("Create schema %{schema}", schema), Risk::None, Change::CreateSchema(schema));
             }
         }
     }
@@ -440,14 +446,18 @@ impl Comparison<'_> {
     fn compare_enums(&mut self, now: &Design, wanted: &Design) {
         for item in &wanted.enums {
             let Some(old) = now.enums.iter().find(|old| old.name == item.name) else {
-                self.add(format!("Create type {}", item.name), Risk::None, Change::CreateEnum(item.clone()));
+                self.add(
+                    tr!("Create type %{item}", item = item.name),
+                    Risk::None,
+                    Change::CreateEnum(item.clone()),
+                );
                 continue;
             };
             let has = |item: &Enum, name: &str| item.values.iter().any(|value| value.name == name);
             let mut after = None;
             for value in &item.values {
                 if !has(old, &value.name) {
-                    let title = format!("Add {} to type {}", value.name, item.name);
+                    let title = tr!("Add %{value} to type %{item}", value = value.name, item = item.name);
                     let change = Change::AddEnumValue {
                         item: item.name.clone(),
                         value: value.name.clone(),
@@ -458,8 +468,8 @@ impl Comparison<'_> {
                 after = Some(value.name.clone());
             }
             for value in old.values.iter().filter(|value| !has(item, &value.name)) {
-                let title = format!("Remove {} from type {}", value.name, item.name);
-                let risk = Risk::Impossible("PostgreSQL cannot remove a value from a type".into());
+                let title = tr!("Remove %{value} from type %{item}", value = value.name, item = item.name);
+                let risk = Risk::Impossible(tr!("PostgreSQL cannot remove a value from a type"));
                 self.add(title, risk, Change::DropEnum(item.name.clone()));
             }
         }
@@ -476,8 +486,8 @@ impl Comparison<'_> {
             if is_kept || !has_tables || !schemas.contains(&relation.from.table.schema) {
                 continue;
             }
-            let risk = Risk::LosesData("The server no longer checks these rows".into());
-            let title = format!("Remove the relation {}", describe(relation));
+            let risk = Risk::LosesData(tr!("The server no longer checks these rows"));
+            let title = tr!("Remove the relation %{relation}", relation = describe(relation));
             let risk = self.unless_sqlite(risk);
             self.add(title, risk, Change::DropRelation(relation.clone()));
         }
@@ -495,7 +505,11 @@ impl Comparison<'_> {
                     if effects(old) != effects(relation) {
                         let change = Change::ChangeRelation { old: old.clone(), new: relation.clone() };
                         let risk = self.unless_sqlite(Risk::None);
-                        self.add(format!("Change what happens on delete or update: {title}"), risk, change);
+                        self.add(
+                            tr!("Change what happens on delete or update: %{title}", title),
+                            risk,
+                            change,
+                        );
                     }
                 }
                 None => {
@@ -507,11 +521,11 @@ impl Comparison<'_> {
                     let risk = if is_in_new_table {
                         Risk::None
                     } else {
-                        Risk::MayFail("Fails if a row points to nothing".into())
+                        Risk::MayFail(tr!("Fails if a row points to nothing"))
                     };
                     let risk = self.unless_sqlite(risk);
                     self.add(
-                        format!("Add the relation {title}"),
+                        tr!("Add the relation %{title}", title),
                         risk,
                         Change::AddRelation(relation.clone()),
                     );
@@ -549,22 +563,26 @@ impl Comparison<'_> {
                 continue;
             }
             let reason = if index.is_unique {
-                "Two rows can be the same after this"
+                tr!("Two rows can be the same after this")
             } else {
-                "Queries can get slower"
+                tr!("Queries can get slower")
             };
             // It belongs to UNIQUE inside the table there.
             let is_part_of_table = self.dialect == Dialect::Sqlite && index.name.is_none();
-            let risk = Risk::LosesData(reason.into());
+            let risk = Risk::LosesData(reason);
             let risk = if is_part_of_table { self.unless_sqlite(risk) } else { risk };
-            let title = format!("Drop the {}", describe_index(&old.name, index));
+            let title = tr!("Drop the %{index}", index = describe_index(&old.name, index));
             let change = Change::DropIndex { table: old.name.clone(), index: index.clone() };
             self.add(title, risk, change);
         }
         for check in &old.checks {
             if !new.checks.iter().any(|kept| is_same_check(&old.name, kept, check)) {
-                let title = format!("Remove the check {} from {}", check.expression, old.name);
-                let risk = self.unless_sqlite(Risk::LosesData("The server no longer checks new rows".into()));
+                let title = tr!(
+                    "Remove the check %{expression} from %{old}",
+                    expression = check.expression,
+                    old = old.name
+                );
+                let risk = self.unless_sqlite(Risk::LosesData(tr!("The server no longer checks new rows")));
                 self.add(title, risk, Change::DropCheck { table: old.name.clone(), check: check.clone() });
             }
         }
@@ -574,14 +592,14 @@ impl Comparison<'_> {
         if old.primary_key != new.primary_key {
             let columns = new.primary_key.join(", ");
             let (title, risk) = if old.primary_key.is_empty() {
-                let risk = Risk::MayFail("Fails if two rows have the same key".into());
-                (format!("Make {columns} the primary key of {}", new.name), risk)
+                let risk = Risk::MayFail(tr!("Fails if two rows have the same key"));
+                (tr!("Make %{columns} the primary key of %{new}", columns, new = new.name), risk)
             } else if columns.is_empty() {
-                let risk = Risk::LosesData("Rows can no longer be told apart".into());
-                (format!("Remove the primary key of {}", new.name), risk)
+                let risk = Risk::LosesData(tr!("Rows can no longer be told apart"));
+                (tr!("Remove the primary key of %{new}", new = new.name), risk)
             } else {
-                let risk = Risk::LosesData("The old key no longer holds".into());
-                (format!("Change the primary key of {} to {columns}", new.name), risk)
+                let risk = Risk::LosesData(tr!("The old key no longer holds"));
+                (tr!("Change the primary key of %{new} to %{columns}", new = new.name, columns), risk)
             };
             let risk = self.unless_sqlite(risk);
             let change = Change::SetPrimaryKey { table: new.name.clone(), columns: new.primary_key.clone() };
@@ -591,19 +609,20 @@ impl Comparison<'_> {
             new.indexes.iter().filter(|index| !old.indexes.iter().any(|kept| is_same_index(kept, index)))
         {
             let risk = if index.is_unique {
-                Risk::MayFail("Fails if two rows have the same value".into())
+                Risk::MayFail(tr!("Fails if two rows have the same value"))
             } else {
                 Risk::None
             };
-            let title = format!("Create a {}", describe_index(&new.name, index));
+            let title = tr!("Create a %{index}", index = describe_index(&new.name, index));
             self.add(title, risk, Change::AddIndex { table: new.name.clone(), index: index.clone() });
         }
         // SQLite does not say which checks it has.
         let says_checks = self.dialect != Dialect::Sqlite;
         for check in new.checks.iter().filter(|_| says_checks) {
             if !old.checks.iter().any(|kept| is_same_check(&old.name, kept, check)) {
-                let title = format!("Check {} in {}", check.expression, new.name);
-                let risk = self.unless_sqlite(Risk::MayFail("Fails if a row breaks it".into()));
+                let title =
+                    tr!("Check %{expression} in %{new}", expression = check.expression, new = new.name);
+                let risk = self.unless_sqlite(Risk::MayFail(tr!("Fails if a row breaks it")));
                 self.add(title, risk, Change::AddCheck { table: new.name.clone(), check: check.clone() });
             }
         }
@@ -615,17 +634,17 @@ impl Comparison<'_> {
             let is_expression = matches!(column.default, Some(DefaultValue::Expression(_)));
             let risk = match self.dialect {
                 Dialect::Sqlite if (column.is_required && !has_value) || is_expression => Risk::Impossible(
-                    "SQLite adds a column only if it can be empty or has a fixed default".into(),
+                    tr!("SQLite adds a column only if it can be empty or has a fixed default"),
                 ),
                 Dialect::MySql | Dialect::MariaDb if column.is_required && !has_value => {
-                    Risk::MayFail("Rows that exist get 0 or an empty text".into())
+                    Risk::MayFail(tr!("Rows that exist get 0 or an empty text"))
                 }
                 _ if column.is_required && !has_value => {
-                    Risk::MayFail("Fails if the table has rows, because there is no default".into())
+                    Risk::MayFail(tr!("Fails if the table has rows, because there is no default"))
                 }
                 _ => Risk::None,
             };
-            let title = format!("Add column {}.{}", new.name, column.name);
+            let title = tr!("Add column %{new}.%{column}", new = new.name, column = column.name);
             self.add(title, risk, Change::AddColumn { table: new.name.clone(), column: column.clone() });
         }
     }
@@ -633,7 +652,7 @@ impl Comparison<'_> {
     fn change_columns(&mut self, old: &Table, new: &Table) {
         if old.note != new.note && self.dialect != Dialect::Sqlite {
             let change = Change::SetTableNote { table: new.name.clone(), note: new.note.clone() };
-            self.add(format!("Change the note of {}", new.name), Risk::None, change);
+            self.add(tr!("Change the note of %{new}", new = new.name), Risk::None, change);
         }
         for column in &new.columns {
             if let Some(before) = old.column(&column.name) {
@@ -649,10 +668,11 @@ impl Comparison<'_> {
             let risk = if keeps_every_value(&old.data_type, &new.data_type) {
                 Risk::None
             } else {
-                Risk::LosesData("Values that do not fit are cut or stop the change".into())
+                Risk::LosesData(tr!("Values that do not fit are cut or stop the change"))
             };
             let risk = self.unless_sqlite(risk);
-            let title = format!("Change {place} from {} to {}", old.data_type, new.data_type);
+            let title =
+                tr!("Change %{place} from %{from} to %{to}", place, from = old.data_type, to = new.data_type);
             let data_type = new.data_type.clone();
             self.add(
                 title,
@@ -661,27 +681,35 @@ impl Comparison<'_> {
             );
         }
         if old.increments != new.increments {
-            let title = if new.increments { "Count up" } else { "Stop counting up" };
+            let title = if new.increments {
+                tr!("Count up in %{place}", place)
+            } else {
+                tr!("Stop counting up in %{place}", place)
+            };
             let change = Change::SetIncrements {
                 table: table.clone(),
                 column: column.clone(),
                 increments: new.increments,
             };
             let risk = self.unless_sqlite(Risk::None);
-            self.add(format!("{title} in {place}"), risk, change);
+            self.add(title, risk, change);
         } else if !new.increments && !is_same_default(old.default.as_ref(), new.default.as_ref()) {
-            let title = if new.default.is_some() { "Change" } else { "Remove" };
+            let title = if new.default.is_some() {
+                tr!("Change the default of %{place}", place)
+            } else {
+                tr!("Remove the default of %{place}", place)
+            };
             let default = new.default.clone();
             let change = Change::SetDefault { table: table.clone(), column: column.clone(), default };
             let risk = self.unless_sqlite(Risk::None);
-            self.add(format!("{title} the default of {place}"), risk, change);
+            self.add(title, risk, change);
         }
         if old.is_required != new.is_required {
             let (title, risk) = if new.is_required {
-                let risk = Risk::LosesData("Rows without a value stop this or get another value".into());
-                (format!("Require a value in {place}"), risk)
+                let risk = Risk::LosesData(tr!("Rows without a value stop this or get another value"));
+                (tr!("Require a value in %{place}", place), risk)
             } else {
-                (format!("Allow {place} to be empty"), Risk::None)
+                (tr!("Allow %{place} to be empty", place), Risk::None)
             };
             let is_required = new.is_required;
             let risk = self.unless_sqlite(risk);
@@ -690,7 +718,7 @@ impl Comparison<'_> {
         }
         if old.note != new.note && self.dialect != Dialect::Sqlite {
             let change = Change::SetColumnNote { table, column, note: new.note.clone() };
-            self.add(format!("Change the note of {place}"), Risk::None, change);
+            self.add(tr!("Change the note of %{place}", place), Risk::None, change);
         }
     }
 
@@ -704,19 +732,20 @@ impl Comparison<'_> {
                 .filter(|one| uses(&one.from) || uses(&one.to))
                 .map(describe)
                 .collect();
-            let mut reason = "Its values are deleted".to_owned();
+            let mut reason = tr!("Its values are deleted");
             for link in &links {
-                reason.push_str(&format!(". Also removes the relation {link}"));
+                reason.push_str(&tr!(". Also removes the relation %{link}", link));
             }
             for index in old.indexes.iter().filter(|index| index_uses(index, &column.name)) {
-                reason.push_str(&format!(". Also removes the {}", describe_index(&old.name, index)));
+                reason
+                    .push_str(&tr!(". Also removes the %{index}", index = describe_index(&old.name, index)));
             }
             let is_held = !links.is_empty()
                 || old.primary_key.contains(&column.name)
                 || old.indexes.iter().any(|index| index.name.is_none() && index_uses(index, &column.name));
             let risk = Risk::LosesData(reason);
             let risk = if is_held { self.unless_sqlite(risk) } else { risk };
-            let title = format!("Drop column {}.{}", old.name, column.name);
+            let title = tr!("Drop column %{old}.%{column}", old = old.name, column = column.name);
             let change = Change::DropColumn { table: old.name.clone(), column: column.name.clone() };
             self.add(title, risk, change);
         }
@@ -868,7 +897,7 @@ impl Difference {
     /// What a query of `empty_value_queries` found.
     pub fn found_empty_values(&mut self, step: usize, are_there: bool) {
         self.steps[step].risk = if are_there {
-            Risk::LosesData("There are rows without a value: they stop this or get another value".into())
+            Risk::LosesData(tr!("There are rows without a value: they stop this or get another value"))
         } else {
             Risk::None
         };
@@ -891,7 +920,7 @@ impl Writer {
     fn table(&mut self, name: &Name) -> Result<&mut Table> {
         match self.state.tables.iter_mut().find(|table| table.name == *name) {
             Some(table) => Ok(table),
-            None => bail!("There is no table called {name}"),
+            None => bail!(said!("There is no table called %{name}", name)),
         }
     }
 
@@ -907,7 +936,7 @@ impl Writer {
         let owner = self.table(table)?;
         let is_only_key = owner.primary_key == [column];
         let Some(found) = owner.columns.iter_mut().find(|one| one.name == column) else {
-            bail!("{table} has no column called {column}");
+            bail!(said!("%{table} has no column called %{column}", table, column));
         };
         let before = found.clone();
         change(found);
@@ -930,7 +959,7 @@ impl Writer {
         match change {
             Change::CreateSchema(schema) => {
                 if dialect == Dialect::Sqlite {
-                    bail!("SQLite has no schemas, so {schema} cannot be made");
+                    bail!(said!("SQLite has no schemas, so %{schema} cannot be made", schema));
                 }
                 self.push(format!("CREATE SCHEMA {}", dialect.quote(schema)));
             }
@@ -1067,7 +1096,7 @@ impl Writer {
         let word = if self.dialect.is_mysql() { "FOREIGN KEY" } else { "CONSTRAINT" };
         for relation in dropped {
             let Some(name) = &relation.name else {
-                bail!("The relation {} has no name", describe(&relation))
+                bail!(said!("The relation %{relation} has no name", relation = describe(&relation)))
             };
             let table = self.dialect.name(&relation.from.table);
             self.push(format!("ALTER TABLE {table} DROP {word} {}", self.dialect.quote(name)));
@@ -1091,7 +1120,9 @@ impl Writer {
     fn drop_index(&mut self, table: &Name, index: &Index) -> Result<()> {
         let owner = self.table(table)?;
         owner.indexes.retain(|one| !is_same_index(one, index));
-        let Some(name) = &index.name else { bail!("The {} has no name", describe_index(table, index)) };
+        let Some(name) = &index.name else {
+            bail!(said!("The %{index} has no name", index = describe_index(table, index)))
+        };
         let quoted = self.dialect.quote(name);
         let table_name = self.dialect.name(table);
         match self.dialect {

@@ -72,7 +72,7 @@ pub async fn dialect(server: &Server) -> Result<Dialect> {
         Engine::Postgres => Dialect::Postgres,
         Engine::MySql if is_mariadb => Dialect::MariaDb,
         Engine::MySql => Dialect::MySql,
-        other => bail!("Swale cannot change tables of {} yet", other.label()),
+        other => bail!(said!("Swale cannot change tables of %{other} yet", other = other.label())),
     })
 }
 
@@ -86,7 +86,7 @@ pub async fn read(server: &Server, schema: &str, name: &str) -> Result<Edited> {
     // The current MySQL database is left out of names.
     let plain = Name::plain(&name.name);
     let Some(table) = design.table(&name).or_else(|| design.table(&plain)).cloned() else {
-        bail!("{name} no longer exists")
+        bail!(said!("%{name} no longer exists", name))
     };
     let relations: Vec<Relation> =
         design.relations.into_iter().filter(|relation| relation.from.table == table.name).collect();
@@ -143,7 +143,7 @@ pub fn plan(edited: &Edited, dialect: Dialect, index_build: IndexBuild) -> Resul
     let difference = compare(&before, &after, dialect, &answers)?;
     ensure!(
         difference.questions.is_empty(),
-        "It is not clear which column was renamed. Rename in a step of its own"
+        said!("It is not clear which column was renamed. Rename in a step of its own")
     );
     let mut warnings = Vec::new();
     for step in &difference.steps {
@@ -166,35 +166,44 @@ pub fn plan(edited: &Edited, dialect: Dialect, index_build: IndexBuild) -> Resul
 }
 
 fn check(edited: &Edited) -> Result<()> {
-    ensure!(!edited.after.name.name.trim().is_empty(), "Give the table a name");
-    ensure!(!edited.after.columns.is_empty(), "Add at least one column");
+    ensure!(!edited.after.name.name.trim().is_empty(), said!("Give the table a name"));
+    ensure!(!edited.after.columns.is_empty(), said!("Add at least one column"));
     for (index, column) in edited.after.columns.iter().enumerate() {
-        ensure!(!column.name.trim().is_empty(), "Column {} has no name", index + 1);
-        ensure!(!column.data_type.trim().is_empty(), "{} has no type", column.name);
+        ensure!(!column.name.trim().is_empty(), said!("Column %{index} has no name", index = index + 1));
+        ensure!(!column.data_type.trim().is_empty(), said!("%{column} has no type", column = column.name));
         let is_twice = edited.after.columns[..index].iter().any(|earlier| earlier.name == column.name);
-        ensure!(!is_twice, "Two columns are called {}", column.name);
+        ensure!(!is_twice, said!("Two columns are called %{column}", column = column.name));
     }
     for index in &edited.after.indexes {
-        let name = index.name.as_deref().unwrap_or("The new index");
-        ensure!(!index.parts.is_empty(), "{name} has no columns");
+        let name = index.name.clone().unwrap_or_else(|| tr!("The new index"));
+        ensure!(!index.parts.is_empty(), said!("%{name} has no columns", name));
         for part in &index.parts {
             if let IndexValue::Column(column) = &part.value {
-                ensure!(edited.after.column(column).is_some(), "{name} uses {column}, which is not a column");
+                ensure!(
+                    edited.after.column(column).is_some(),
+                    said!("%{name} uses %{column}, which is not a column", name, column)
+                );
             }
         }
     }
     for relation in &edited.after_relations {
         let to = &relation.to;
-        ensure!(!relation.from.columns.is_empty(), "A foreign key has no columns");
-        ensure!(!to.table.name.is_empty(), "A foreign key does not say which table it points to");
+        ensure!(!relation.from.columns.is_empty(), said!("A foreign key has no columns"));
+        ensure!(!to.table.name.is_empty(), said!("A foreign key does not say which table it points to"));
         ensure!(
             relation.from.columns.len() == to.columns.len(),
-            "The foreign key to {} needs as many columns there as here",
-            to.table
+            said!("The foreign key to %{table} needs as many columns there as here", table = to.table)
         );
         for column in &relation.from.columns {
             let is_there = edited.after.column(column).is_some();
-            ensure!(is_there, "The foreign key to {} uses {column}, which is not a column", to.table);
+            ensure!(
+                is_there,
+                said!(
+                    "The foreign key to %{table} uses %{column}, which is not a column",
+                    table = to.table,
+                    column
+                )
+            );
         }
     }
     Ok(())

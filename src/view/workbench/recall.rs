@@ -35,7 +35,7 @@ impl Workbench {
         let saved = saved.into_iter().map(|query| Recalled {
             icon: IconName::File,
             name: query.name.clone().into(),
-            detail: "Saved query".into(),
+            detail: tr!("Saved query").into(),
             source: Source::Saved(query.name),
         });
         let history = History::of_connection(&self.data_folder, &self.connection_id);
@@ -46,7 +46,7 @@ impl Workbench {
         let earlier = earlier.map(|entry| Recalled {
             icon: IconName::RotateCcwClock,
             name: entry.statement.split_whitespace().collect::<Vec<_>>().join(" ").into(),
-            detail: format!("Ran {}", history::age(entry.time, now)).into(),
+            detail: tr!("Ran %{when}", when = history::age(entry.time, now)).into(),
             source: Source::Earlier { database: entry.database, statement: entry.statement },
         });
         saved.chain(earlier).collect()

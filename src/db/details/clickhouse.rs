@@ -49,7 +49,7 @@ pub async fn describe_relation(server: &Server, relation: &Relation) -> Result<S
         backtick(&relation.schema.replace('\\', "\\\\")),
         backtick(&relation.name.replace('\\', "\\\\"))
     );
-    let [statement] = read(server, &query).await?.pop().context("It no longer exists")?;
+    let [statement] = read(server, &query).await?.pop().context(said!("It no longer exists"))?;
     // A login may read the table without being allowed to see how it is stored.
     let facts = facts_of(server, &database, &name).await.unwrap_or_default();
     let partitions = partitions_of(server, &database, &name).await.unwrap_or_default();
@@ -78,10 +78,10 @@ async fn facts_of(server: &Server, database: &str, name: &str) -> Result<Vec<Fac
     for [engine, sorting_key, partition_key, primary_key] in table {
         let is_own_primary_key = primary_key != sorting_key;
         let texts = [
-            ("Engine", engine),
-            ("Order by", sorting_key),
-            ("Partition by", partition_key),
-            ("Primary key", if is_own_primary_key { primary_key } else { String::new() }),
+            (tr!("Engine"), engine),
+            (tr!("Order by"), sorting_key),
+            (tr!("Partition by"), partition_key),
+            (tr!("Primary key"), if is_own_primary_key { primary_key } else { String::new() }),
         ];
         let texts = texts.into_iter().filter(|(_, text)| !text.is_empty());
         facts.extend(texts.map(|(name, text)| Fact { name, value: Quantity::Text(text) }));
@@ -93,10 +93,10 @@ async fn facts_of(server: &Server, database: &str, name: &str) -> Result<Vec<Fac
             continue;
         }
         facts.extend([
-            Fact { name: "Rows", value: Quantity::Count(number(&rows)) },
-            Fact { name: "Parts", value: Quantity::Count(number(&parts)) },
-            Fact { name: "Compressed", value: Quantity::Bytes(number(&compressed)) },
-            Fact { name: "Uncompressed", value: Quantity::Bytes(number(&uncompressed)) },
+            Fact { name: tr!("Rows"), value: Quantity::Count(number(&rows)) },
+            Fact { name: tr!("Parts"), value: Quantity::Count(number(&parts)) },
+            Fact { name: tr!("Compressed"), value: Quantity::Bytes(number(&compressed)) },
+            Fact { name: tr!("Uncompressed"), value: Quantity::Bytes(number(&uncompressed)) },
         ]);
     }
     Ok(facts)

@@ -47,7 +47,7 @@ impl FindRows {
 
     pub fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.input.is_none() {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Find in the loaded rows"));
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Find in the loaded rows")));
             let events = cx.subscribe_in(&input, window, |find, _, event, _, cx| match event {
                 InputEvent::PressEnter { shift: true, .. } => find.go(Direction::Previous, cx),
                 InputEvent::PressEnter { .. } => find.go(Direction::Next, cx),
@@ -121,7 +121,7 @@ impl Render for FindRows {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some((input, _)) = &self.input else { return div().into_any_element() };
         let muted = cx.theme().muted_foreground;
-        let step = |id: &'static str, icon, tooltip: &'static str, direction, cx: &mut Context<Self>| {
+        let step = |id: &'static str, icon, tooltip: String, direction, cx: &mut Context<Self>| {
             Button::new(id)
                 .ghost()
                 .xsmall()
@@ -129,10 +129,11 @@ impl Render for FindRows {
                 .tooltip(tooltip)
                 .on_click(cx.listener(move |find, _, _, cx| find.go(direction, cx)))
         };
-        let previous = step("find-previous", IconName::ChevronUp, "Previous", Direction::Previous, cx);
-        let next = step("find-next", IconName::ChevronDown, "Next", Direction::Next, cx);
-        let nothing = (!self.has_found)
-            .then(|| Label::new("Not in the loaded rows").id("find-nothing").text_xs().text_color(muted));
+        let previous = step("find-previous", IconName::ChevronUp, tr!("Previous"), Direction::Previous, cx);
+        let next = step("find-next", IconName::ChevronDown, tr!("Next"), Direction::Next, cx);
+        let nothing = (!self.has_found).then(|| {
+            Label::new(tr!("Not in the loaded rows")).id("find-nothing").text_xs().text_color(muted)
+        });
         h_flex()
             .key_context(KEY_CONTEXT)
             .on_action(cx.listener(|find, _: &CloseFind, window, cx| find.close(window, cx)))
@@ -145,7 +146,7 @@ impl Render for FindRows {
             .child(
                 Input::new(input)
                     .id("find")
-                    .aria_label("Find in the loaded rows")
+                    .aria_label(tr!("Find in the loaded rows"))
                     .small()
                     .text_xs()
                     .w(px(280.)),
@@ -157,7 +158,7 @@ impl Render for FindRows {
                     .ghost()
                     .xsmall()
                     .icon(IconName::X)
-                    .tooltip("Close")
+                    .tooltip(tr!("Close"))
                     .on_click(cx.listener(|find, _, window, cx| find.close(window, cx))),
             )
             .children(nothing)

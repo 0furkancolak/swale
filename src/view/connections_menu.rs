@@ -26,38 +26,37 @@ use gpui_kit::component::notification::Notification;
 pub fn connections_menu(page: WeakEntity<ConnectionsPage>) -> impl IntoElement {
     let button = Button::new("connections-menu").outline().icon(IconName::Ellipsis).tooltip(
         if cfg!(target_os = "macos") {
-            "Import, backup, iCloud and AI clients"
+            tr!("Import, backup, iCloud and AI clients")
         } else {
-            "Import, backup and AI clients"
+            tr!("Import, backup and AI clients")
         },
     );
     button.dropdown_menu(move |menu, _, cx| {
         let has_connections = !connections_of(&page, cx).is_empty();
         let item =
-            |label: &'static str,
-             run: fn(WeakEntity<ConnectionsPage>, Vec<Connection>, &mut Window, &mut App)| {
+            |label: String, run: fn(WeakEntity<ConnectionsPage>, Vec<Connection>, &mut Window, &mut App)| {
                 let page = page.clone();
                 PopupMenuItem::new(label).on_click(move |_, window, cx| {
                     run(page.clone(), connections_of(&page, cx), window, cx);
                 })
             };
-        let export = item("Export connections…", |_, connections, window, cx| {
+        let export = item(tr!("Export connections…"), |_, connections, window, cx| {
             open_export(connections, window, cx);
         });
         let menu = Tool::ALL.iter().copied().fold(menu, |menu, tool| {
             let page = page.clone();
-            let from_tool = PopupMenuItem::new(format!("Import from {}…", tool.label()));
+            let from_tool = PopupMenuItem::new(tr!("Import from %{tool}…", tool = tool.label()));
             menu.item(from_tool.on_click(move |_, window, cx| {
                 _ = page.update(cx, |page, cx| page.import(tool, window, cx));
             }))
         });
         let menu = menu
-            .item(item("Import a Swale backup…", import))
+            .item(item(tr!("Import a Swale backup…"), import))
             .item(export.disabled(!has_connections))
             .separator();
         #[cfg(target_os = "macos")]
-        let menu = menu.item(item("iCloud Keychain…", show_icloud));
-        menu.item(item("AI clients…", show_clients))
+        let menu = menu.item(item(tr!("iCloud Keychain…"), show_icloud));
+        menu.item(item(tr!("AI clients…"), show_clients))
     })
 }
 
@@ -73,7 +72,10 @@ pub fn update_icloud_copy(connection: &Connection, window: &mut Window, cx: &mut
     window
         .spawn(cx, async move |cx| {
             if let Err(error) = copied.await {
-                let text = format!("The copy in iCloud Keychain is still the old one: {error:#}");
+                let text = tr!(
+                    "The copy in iCloud Keychain is still the old one: %{error}",
+                    error = format!("{error:#}")
+                );
                 _ = cx.update(|window, cx| window.push_notification(Notification::error(text), cx));
             }
         })

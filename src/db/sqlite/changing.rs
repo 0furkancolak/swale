@@ -130,8 +130,8 @@ fn read_rows(connection: &Connection, statement: &str) -> Result<Vec<Row>> {
         let cells = (0..count).map(|index| match row.get_ref(index).map_err(describe)? {
             // Other bytes would come back as something else.
             ValueRef::Text(text) => {
-                let text =
-                    std::str::from_utf8(text).map_err(|_| anyhow!("A text here is not valid UTF-8"))?;
+                let text = std::str::from_utf8(text)
+                    .map_err(|_| anyhow!(said!("A text here is not valid UTF-8")))?;
                 Ok(Some(text.to_owned()))
             }
             value => Ok(read_cell(value)),

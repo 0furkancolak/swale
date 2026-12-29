@@ -413,11 +413,11 @@ impl Grid {
     }
 
     /// What stands in for a value that is not there.
-    pub fn stand_in(&self, row: usize, column: usize) -> Option<&'static str> {
+    pub fn stand_in(&self, row: usize, column: usize) -> Option<String> {
         match self.cell_text(row, column) {
             CellText::Value(_) => None,
-            CellText::Null => Some("NULL"),
-            CellText::Missing(text) => Some(text),
+            CellText::Null => Some("NULL".to_owned()),
+            CellText::Missing(text) => Some(tr!(text)),
         }
     }
 
@@ -497,7 +497,7 @@ impl Grid {
             return Ok(Exported::Table { server, table, selection: self.selection.clone() });
         }
         if self.rows.is_shortened {
-            anyhow::bail!("This answer is too large to keep whole. Ask for fewer rows or columns");
+            anyhow::bail!(said!("This answer is too large to keep whole. Ask for fewer rows or columns"));
         }
         Ok(Exported::Answer(QueryResult {
             columns: self.columns.clone(),
@@ -512,9 +512,9 @@ impl Grid {
 
     pub fn status(&self) -> String {
         if self.is_full() {
-            return format!(
-                "First {}. A filter reaches the rest.",
-                format_count_of(self.words(), self.rows.len(), false, None)
+            return tr!(
+                "First %{rows}. A filter reaches the rest.",
+                rows = format_count_of(self.words(), self.rows.len(), false, None)
             );
         }
         // The server's estimate is for the whole table.
@@ -628,11 +628,11 @@ impl Grid {
         if self.columns.is_empty() {
             return None;
         }
-        let many = self.words().many;
+        let many = tr!(self.words().many);
         Some(if self.selection.filter.is_empty() {
-            format!("No {many}")
+            tr!("No %{many}", many)
         } else {
-            format!("No {many} match the filter")
+            tr!("No %{many} match the filter", many)
         })
     }
 
@@ -654,16 +654,16 @@ impl Grid {
     }
 
     /// What part of the key a column is, where that decides how rows are stored.
-    fn key_mark(&self, column: usize) -> Option<(IconName, &'static str)> {
+    fn key_mark(&self, column: usize) -> Option<(IconName, String)> {
         if self.partition_key.is_empty() {
             return None;
         }
         if self.partition_key.contains(&column) {
-            return Some((IconName::Key, "Partition key: decides where a row is stored"));
+            return Some((IconName::Key, tr!("Partition key: decides where a row is stored")));
         }
         let key = &self.source.as_ref()?.table.key;
         let is_in_key = key.iter().any(|part| part.name == self.columns[column].name);
-        is_in_key.then_some((IconName::ListOrdered, "Clustering key: the order inside a partition"))
+        is_in_key.then_some((IconName::ListOrdered, tr!("Clustering key: the order inside a partition")))
     }
 
     /// Replaces a page that is still loading.
@@ -829,7 +829,7 @@ impl Grid {
         }
         let dates = editor.dates.as_ref().map(|open| under_cell(open.chooser.clone()));
         let row_count = (editor.row_count() > 1).then(|| {
-            let row_count = Label::new(format!("{} {}", editor.row_count(), self.words().many));
+            let row_count = Label::new(format!("{} {}", editor.row_count(), tr!(self.words().many)));
             let row_count = row_count.id("edited-rows").text_xs().text_color(cx.theme().muted_foreground);
             div().flex_shrink_0().pl_1().child(row_count)
         });
@@ -969,24 +969,24 @@ impl TableDelegate for Grid {
                     .id(("key-mark", index))
                     .flex_shrink_0()
                     .child(Icon::new(icon).with_size(KEY_MARK))
-                    .tooltip(move |window, cx| Tooltip::new(meaning).build(window, cx))
+                    .tooltip(move |window, cx| Tooltip::new(meaning.clone()).build(window, cx))
             }))
             .when(self.code_columns[index].is_some(), |this| {
                 let (icon, label) = if self.shows_whole_codes(index) {
-                    (IconName::ChevronsRightLeft, "Shorten the values")
+                    (IconName::ChevronsRightLeft, tr!("Shorten the values"))
                 } else {
-                    (IconName::ChevronsLeftRight, "Show the whole values")
+                    (IconName::ChevronsLeftRight, tr!("Show the whole values"))
                 };
                 this.child(
                     div()
                         .id(("whole-values", index))
                         .test_support()
                         .role(Role::Button)
-                        .aria_label(label)
+                        .aria_label(label.clone())
                         .flex_shrink_0()
                         .cursor_pointer()
                         .child(Icon::new(icon).with_size(WIDTH_BUTTON))
-                        .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
+                        .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
                         .on_click(cx.listener(move |table, _, _, cx| {
                             cx.stop_propagation();
                             table.delegate_mut().toggle_codes(index);
@@ -1037,7 +1037,7 @@ impl TableDelegate for Grid {
                     .child(line)
             }
             CellText::Null => text.text_color(muted.opacity(0.6)).child("NULL"),
-            CellText::Missing(hint) => text.text_color(muted.opacity(0.6)).child(hint),
+            CellText::Missing(hint) => text.text_color(muted.opacity(0.6)).child(tr!(hint)),
         };
         h_flex()
             .size_full()
@@ -1098,7 +1098,7 @@ impl TableDelegate for Grid {
         Some(match self.cell_text(row, *self.shown.get(place)?) {
             CellText::Value(value) => start_of(value, MAX_CELL_CHARS).to_owned().into(),
             CellText::Null => "NULL".into(),
-            CellText::Missing(hint) => hint.into(),
+            CellText::Missing(hint) => tr!(hint).into(),
         })
     }
 

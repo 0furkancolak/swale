@@ -123,9 +123,9 @@ impl Moving {
             table: Some(target.table.clone()),
             undo: Undo::RolledBack,
             author: Author::Person,
-            outlook: Outlook::lost(
-                "Swale cannot take rows of an import back once they are kept. Until then nothing is final.",
-            ),
+            outlook: Outlook::lost(tr!(
+                "Swale cannot take rows of an import back once they are kept. Until then nothing is final."
+            )),
             more: None,
         };
         let (moving, into) = (cx.weak_entity(), server.clone());
@@ -223,16 +223,18 @@ impl Moving {
         let accepted = counts.accepted.load(Ordering::Relaxed);
         let refused = counts.refused.load(Ordering::Relaxed);
         let mut label = match total {
-            Some(total) => format!("{accepted} of {}", format_row_count(total as usize, false, None)),
+            Some(total) => {
+                tr!("%{accepted} of %{one}", accepted, one = format_row_count(total as usize, false, None))
+            }
             None => format_row_count(accepted as usize, false, None),
         };
         if refused > 0 {
-            label += &format!(", {refused} refused");
+            label += &tr!(", %{refused} refused", refused);
         }
         let stop = Button::new("stop-moving")
             .outline()
             .small()
-            .label(if progress.is_stopped() { "Stopping" } else { "Stop" })
+            .label(if progress.is_stopped() { tr!("Stopping") } else { tr!("Stop") })
             .on_click(cx.listener(|moving, _, _, cx| moving.stop(cx)));
         render_progress(label, accepted + refused, total, stop, cx).into_any_element()
     }
@@ -241,8 +243,8 @@ impl Moving {
         let accepted = format_row_count(load.accepted as usize, false, None);
         let refused = load.refused.len();
         let summary = match refused {
-            0 => format!("{accepted} written, not kept yet"),
-            _ => format!("{accepted} written, not kept yet. {refused} refused"),
+            0 => tr!("%{accepted} written, not kept yet", accepted),
+            _ => tr!("%{accepted} written, not kept yet. %{refused} refused", accepted, refused),
         };
         let header = bar(cx)
             .child(div().flex_1().child(summary))
@@ -250,26 +252,33 @@ impl Moving {
                 Button::new("undo-rows")
                     .outline()
                     .small()
-                    .label("Undo")
+                    .label(tr!("Undo"))
                     .on_click(cx.listener(|moving, _, _, cx| moving.undo(cx))),
             )
             .child(
                 Button::new("keep-rows")
                     .primary()
                     .small()
-                    .label(format!("Keep {accepted}"))
+                    .label(tr!("Keep %{accepted}", accepted))
                     .on_click(cx.listener(|moving, _, _, cx| moving.keep(cx))),
             );
         let muted = cx.theme().muted_foreground;
-        let note = format!(
-            "The server undoes it by itself after {DECIDE_WITHIN_MINUTES} minutes without an answer."
+        let note = tr!(
+            "The server undoes it by itself after %{minutes} minutes without an answer.",
+            minutes = DECIDE_WITHIN_MINUTES
         );
         let list = load.refused.iter().map(|row| {
             h_flex()
                 .gap_3()
                 .py_0p5()
                 .items_start()
-                .child(div().w(px(80.)).flex_shrink_0().text_color(muted).child(format!("Line {}", row.line)))
+                .child(
+                    div()
+                        .w(px(80.))
+                        .flex_shrink_0()
+                        .text_color(muted)
+                        .child(tr!("Line %{line}", line = row.line)),
+                )
                 .child(div().flex_1().min_w_0().child(row.reason.clone()))
         });
         let text = load.refused.iter().map(|row| format!("{}\t{}", row.line, row.reason));
@@ -278,7 +287,7 @@ impl Moving {
             Button::new("copy-refused")
                 .ghost()
                 .small()
-                .label("Copy the refused rows")
+                .label(tr!("Copy the refused rows"))
                 .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())))
         });
         v_flex()
@@ -303,7 +312,7 @@ impl Moving {
         let again = Button::new("start-over")
             .outline()
             .small()
-            .label("Back")
+            .label(tr!("Back"))
             .on_click(cx.listener(|moving, _, _, cx| moving.start_over(cx)));
         v_flex().p_3().gap_3().text_sm().child(text).child(h_flex().child(again)).into_any_element()
     }
@@ -317,12 +326,12 @@ impl Render for Moving {
                 self.render_writing(progress, counts, *total, cx)
             }
             State::Deciding(load) => self.render_decision(load, cx),
-            State::Finishing { .. } => div().p_3().text_sm().child("Finishing").into_any_element(),
+            State::Finishing { .. } => div().p_3().text_sm().child(tr!("Finishing")).into_any_element(),
             State::Kept(rows) => {
-                let text = format!("{} kept", format_row_count(*rows as usize, false, None));
+                let text = tr!("%{one} kept", one = format_row_count(*rows as usize, false, None));
                 self.render_end(text.into_any_element(), cx)
             }
-            State::Undone => self.render_end("Nothing was kept".into_any_element(), cx),
+            State::Undone => self.render_end(tr!("Nothing was kept").into_any_element(), cx),
             State::Failed(error) => {
                 let error = error_text("moving-error", error.clone(), cx).into_any_element();
                 self.render_end(error, cx)

@@ -18,6 +18,7 @@ fn main() -> anyhow::Result<()> {
     let runtime = swale::runtime::build()?;
     gpui_kit::application().with_assets(SwaleAssets).run(move |cx| {
         gpui_kit::init(cx);
+        swale::language::init();
         swale::theme::init(cx);
         swale::view::init(cx);
         swale::settings::apply(swale::settings::load(), cx);
@@ -39,8 +40,11 @@ fn main() -> anyhow::Result<()> {
             }),
             ..TitleBar::window_options()
         };
-        gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| Workspace::new(store, window, cx)))
-            .detach_and_log_err(cx);
+        gpui_kit::open_window(options, cx, |window, cx| {
+            swale::theme::follow_system(window);
+            cx.new(|cx| Workspace::new(store, window, cx))
+        })
+        .detach_and_log_err(cx);
         cx.activate(true);
     });
     Ok(())

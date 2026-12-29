@@ -163,7 +163,7 @@ impl KeyTree {
         let mut outline = Outline { toggled: &self.toggled, starts_open: false, lines: HashMap::new() };
         let mut items = outline.of_keys(keys.collect());
         if grid.has_next_page() {
-            items.push(TreeItem::new(MORE, "Load more"));
+            items.push(TreeItem::new(MORE, tr!("Load more")));
         }
         self.lines = Rc::new(outline.lines);
         outline::set_items(&self.tree, items, self.selected.as_ref(), cx);
@@ -207,14 +207,14 @@ impl KeyTree {
         .context_menu(move |_, entry, menu, _, cx| match menu_lines.get(&entry.item().id) {
             Some(Line::Key { row, .. }) => {
                 let name = menu_grid.read(cx).delegate().text(*row, KEY_COLUMN);
-                let copy = PopupMenuItem::new("Copy name").on_click(move |_, _, cx| {
+                let copy = PopupMenuItem::new(tr!("Copy name")).on_click(move |_, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(name.clone()));
                 });
                 outline::fill_row_menu(menu.item(copy), &menu_grid, *row, cx)
             }
             Some(Line::Folder { prefix, .. }) => {
                 let (view, prefix) = (view.clone(), prefix.clone());
-                let label = format!("Show only {prefix}*");
+                let label = tr!("Show only %{prefix}*", prefix);
                 menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
                     _ = view.update(cx, |_, cx| cx.emit(ShowPrefix(pattern_of(&prefix))));
                 }))

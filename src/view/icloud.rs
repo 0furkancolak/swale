@@ -74,7 +74,7 @@ pub fn open_icloud(connections: Vec<Connection>, window: &mut Window, cx: &mut A
     });
     let shown = view.clone();
     window.open_dialog(cx, move |dialog, _, _| {
-        dialog.title("iCloud Keychain").w(px(560.)).child(shown.clone()).on_ok(|_, _, _| false)
+        dialog.title(tr!("iCloud Keychain")).w(px(560.)).child(shown.clone()).on_ok(|_, _, _| false)
     });
     view
 }
@@ -154,25 +154,30 @@ impl ICloudView {
                 });
             })
         };
-        let keep = answer("keep-copies", "Keep the copies", false);
-        let delete = answer("delete-copies", "Delete on every device", true).loses_data();
+        let keep = answer("keep-copies", tr!("Keep the copies"), false);
+        let delete = answer("delete-copies", tr!("Delete on every device"), true).loses_data();
         let title = match turned_off.as_slice() {
-            [connection] => format!("Take {} out of iCloud Keychain?", visible(&connection.name)),
-            _ => "Take every connection out of iCloud Keychain?".to_owned(),
+            [connection] => {
+                tr!("Take %{connection} out of iCloud Keychain?", connection = visible(&connection.name))
+            }
+            _ => tr!("Take every connection out of iCloud Keychain?"),
         };
-        let description = "It stays on this Mac. Copies that are kept are no longer updated from here. Deleting them \
-                           deletes them on every device with the same Apple account.";
+        let description =
+            tr!("It stays on this Mac. Copies that are kept are no longer updated from here. Deleting them \
+                           deletes them on every device with the same Apple account.");
         ask(title, description, vec![keep, delete], window, cx);
     }
 
     fn ask_to_delete_copy(&mut self, copy: &Connection, window: &mut Window, cx: &mut Context<Self>) {
         let (view, id) = (cx.entity().downgrade(), copy.id.clone());
-        let delete = Answer::new("delete-copies", "Delete on every device", move |_, cx| {
+        let delete = Answer::new("delete-copies", tr!("Delete on every device"), move |_, cx| {
             _ = view.update(cx, |view, cx| view.run(vec![Step::Delete(id.clone())], cx));
         });
-        let title = format!("Delete the copy of {}?", visible(&copy.name));
-        let description = "It is deleted from iCloud Keychain on every device with the same Apple account. A connection on this Mac \
-             stays.";
+        let title = tr!("Delete the copy of %{copy}?", copy = visible(&copy.name));
+        let description = tr!(
+            "It is deleted from iCloud Keychain on every device with the same Apple account. A connection on this Mac \
+             stays."
+        );
         ask(title, description, vec![delete.loses_data()], window, cx);
     }
 
@@ -199,7 +204,7 @@ impl ICloudView {
     fn take_over(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (entries, saved) = (self.elsewhere(), self.connections.clone());
         window.close_dialog(cx);
-        let form = open_entries("Add from iCloud Keychain", entries, saved, window, cx);
+        let form = open_entries(tr!("Add from iCloud Keychain"), entries, saved, window, cx);
         cx.emit(Importing(form));
     }
 
@@ -220,7 +225,7 @@ impl ICloudView {
         h_flex()
             .justify_between()
             .child(switch)
-            .child(h_flex().gap_2().child(muted(connection.environment_label(), cx)).children(copy))
+            .child(h_flex().gap_2().child(muted(tr!(connection.environment_label()), cx)).children(copy))
     }
 
     fn render_delete(&self, id: impl Into<ElementId>, copy: &Connection, cx: &mut Context<Self>) -> Button {
@@ -228,7 +233,7 @@ impl ICloudView {
         Button::new(id)
             .ghost()
             .small()
-            .label("Delete the copy")
+            .label(tr!("Delete the copy"))
             .disabled(self.working.is_some())
             .on_click(cx.listener(move |view, _, window, cx| view.ask_to_delete_copy(&copy, window, cx)))
     }
@@ -246,7 +251,7 @@ impl Render for ICloudView {
         }
         let is_on = self.connections.iter().any(|own| own.is_in_icloud);
         let switch = Switch::new("keep-in-icloud")
-            .label("Keep connections in iCloud Keychain")
+            .label(tr!("Keep connections in iCloud Keychain"))
             .checked(is_on)
             .disabled(self.working.is_some())
             .on_change(cx.listener(|view, is_on: &bool, window, cx| {
@@ -257,8 +262,10 @@ impl Render for ICloudView {
                     view.ask_to_turn_off(turned_off, window, cx);
                 }
             }));
-        let explanation = "Names, addresses and passwords go to every device with your Apple account that has iCloud \
-                           Keychain on. Production is added one by one. New connections are not added by themselves.";
+        let explanation = tr!(
+            "Names, addresses and passwords go to every device with your Apple account that has iCloud \
+                           Keychain on. Production is added one by one. New connections are not added by themselves."
+        );
         let connections = self.connections.clone();
         let rows: Vec<Div> = connections
             .iter()
@@ -281,12 +288,12 @@ impl Render for ICloudView {
             let add = Button::new("add-from-icloud")
                 .outline()
                 .small()
-                .label("Add to this Mac…")
+                .label(tr!("Add to this Mac…"))
                 .disabled(self.working.is_some())
                 .on_click(cx.listener(|view, _, window, cx| view.take_over(window, cx)));
             v_flex()
                 .gap_2()
-                .child(h_flex().justify_between().child("In iCloud, not on this Mac").child(add))
+                .child(h_flex().justify_between().child(tr!("In iCloud, not on this Mac")).child(add))
                 .children(found)
         });
         content
@@ -320,7 +327,7 @@ fn ask_by_name(connection: Connection, window: &mut Window, cx: &mut Context<ICl
     });
     window.open_dialog(cx, move |dialog, _, _| {
         dialog
-            .title("Send a production password to iCloud?")
+            .title(tr!("Send a production password to iCloud?"))
             .w(px(480.))
             .child(question.clone())
             .on_ok(|_, _, _| false)
@@ -346,11 +353,11 @@ impl NameQuestion {
 impl Render for NameQuestion {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let name = visible(&self.connection.name);
-        let text = format!("Everyone who can use a device with your Apple account may then reach {name}.");
-        let input = Input::new(&self.typed).id("icloud-name").aria_label("Name of the connection");
+        let text = tr!("Everyone who can use a device with your Apple account may then reach %{name}.", name);
+        let input = Input::new(&self.typed).id("icloud-name").aria_label(tr!("Name of the connection"));
         let agree = Button::new("send-to-icloud")
             .danger()
-            .label("Send to iCloud")
+            .label(tr!("Send to iCloud"))
             .disabled(!self.is_typed(cx))
             .on_click(cx.listener(|question, _, window, cx| question.agree(window, cx)));
         v_flex()
@@ -358,7 +365,10 @@ impl Render for NameQuestion {
             .gap_4()
             .child(div().text_sm().child(text))
             .child(
-                v_flex().gap_1().child(div().text_sm().child(format!("Type {name} to confirm"))).child(input),
+                v_flex()
+                    .gap_1()
+                    .child(div().text_sm().child(tr!("Type %{name} to confirm", name)))
+                    .child(input),
             )
             .child(h_flex().justify_end().child(agree))
     }

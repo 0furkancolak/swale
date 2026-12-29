@@ -80,7 +80,7 @@ pub fn create(name: &str, contents: Contents) -> Result<Connection> {
 
 /// Copies a practice database as it is now, also while it is open.
 pub fn duplicate(source: &Path, name: &str) -> Result<Connection> {
-    ensure!(holds(source), "This is not a practice database");
+    ensure!(holds(source), said!("This is not a practice database"));
     let path = new_file(name)?;
     let copied = copy_database(source, &path);
     connection_or_no_file(name, path, copied)
@@ -91,7 +91,8 @@ fn connection_or_no_file(name: &str, path: PathBuf, filled: Result<()>) -> Resul
         _ = fs::remove_file(&path);
         return Err(error);
     }
-    let url = ConnectionUrl::of_file(&path).context("The path of the data folder is not readable text")?;
+    let url =
+        ConnectionUrl::of_file(&path).context(said!("The path of the data folder is not readable text"))?;
     // Nothing in it is worth protecting, also when nobody asks whether it is a practice database.
     let environment = Some(Environment::Development);
     Ok(Connection { environment, ..Connection::new(name.to_owned(), url.to_url()?) })
@@ -109,10 +110,12 @@ fn new_file(name: &str) -> Result<PathBuf> {
         match platform::private_file().write(true).create_new(true).open(&path) {
             Ok(_) => return Ok(path),
             Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error).with_context(|| format!("Could not make {}", path.display())),
+            Err(error) => {
+                return Err(error).with_context(|| said!("Could not make %{path}", path = path.display()));
+            }
         }
     }
-    bail!("There is no free file name for {name}")
+    bail!(said!("There is no free file name for %{name}", name))
 }
 
 fn fill_with_shop(path: &Path) -> Result<()> {
@@ -121,7 +124,7 @@ fn fill_with_shop(path: &Path) -> Result<()> {
 }
 
 fn copy_database(source: &Path, target: &Path) -> Result<()> {
-    let target = target.to_str().context("The path of the data folder is not readable text")?;
+    let target = target.to_str().context(said!("The path of the data folder is not readable text"))?;
     let database = rusqlite::Connection::open_with_flags(source, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     database.execute("VACUUM INTO ?1", [target])?;
     Ok(())
@@ -129,18 +132,19 @@ fn copy_database(source: &Path, target: &Path) -> Result<()> {
 
 /// Puts an empty file in its place. A connection that is still open keeps the old one, so open it again.
 pub fn start_over(path: &Path) -> Result<()> {
-    ensure!(holds(path), "This is not a practice database");
+    ensure!(holds(path), said!("This is not a practice database"));
     let path = fs::canonicalize(path)?;
     // Windows does not replace a file that is open, and the window still has it open.
     if cfg!(windows) {
-        return empty_in_place(&path).with_context(|| format!("Could not empty {}", path.display()));
+        return empty_in_place(&path)
+            .with_context(|| said!("Could not empty %{path}", path = path.display()));
     }
-    let empty = new_file("Starting over")?;
+    let empty = new_file(&tr!("Starting over"))?;
     // An old journal would bring rows back.
     for companion in companions(&path) {
         fs::remove_file(companion)?;
     }
-    fs::rename(&empty, &path).with_context(|| format!("Could not empty {}", path.display()))
+    fs::rename(&empty, &path).with_context(|| said!("Could not empty %{path}", path = path.display()))
 }
 
 /// The way of <https://www.sqlite.org/c3ref/c_dbconfig_defensive.html#sqlitedbconfigresetdatabase>.
@@ -152,7 +156,7 @@ fn empty_in_place(path: &Path) -> Result<()> {
 
 /// Moves the file to where the person can still get it back.
 pub fn move_to_trash(path: &Path) -> Result<()> {
-    ensure!(holds(path), "This is not a practice database");
+    ensure!(holds(path), said!("This is not a practice database"));
     let path = fs::canonicalize(path)?;
     let files: Vec<PathBuf> = std::iter::once(path.clone()).chain(companions(&path)).collect();
     platform::move_to_trash(&files)

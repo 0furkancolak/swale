@@ -122,9 +122,9 @@ impl Agent {
 
     pub fn choose(self, file: &Path) -> Result<()> {
         if !is_program(file) {
-            bail!("{} is not a program", file.display());
+            bail!(said!("%{file} is not a program", file = file.display()));
         }
-        save_choice(self.path_file(), file.to_str().context("The path is not readable text")?)
+        save_choice(self.path_file(), file.to_str().context(said!("The path is not readable text"))?)
     }
 
     /// Why it cannot be asked, and what helps. None when someone is signed in.
@@ -138,22 +138,26 @@ impl Agent {
     async fn problem_of(self, program: &Path) -> Option<String> {
         match self.is_signed_in(program).await {
             Ok(true) => None,
-            Ok(false) => Some(format!(
-                "{} on {THIS_COMPUTER} is not signed in. Run {} once in a terminal and sign in there, then ask again.",
-                self.name(),
-                self.command()
+            Ok(false) => Some(tr!(
+                "%{name} on %{computer} is not signed in. Run %{command} once in a terminal and sign in there, then ask again.",
+                name = self.name(),
+                computer = tr!(THIS_COMPUTER),
+                command = self.command()
             )),
-            Err(error) => {
-                Some(format!("{} did not say whether someone is signed in: {error:#}", program.display()))
-            }
+            Err(error) => Some(tr!(
+                "%{program} did not say whether someone is signed in: %{error}",
+                program = program.display(),
+                error = format!("{error:#}")
+            )),
         }
     }
 
     pub fn not_found(self) -> String {
-        format!(
-            "{} was not found on {THIS_COMPUTER}. Install its command line program, {}, or choose its file in the settings.",
-            self.name(),
-            self.command()
+        tr!(
+            "%{name} was not found on %{computer}. Install its command line program, %{command}, or choose its file in the settings.",
+            name = self.name(),
+            computer = tr!(THIS_COMPUTER),
+            command = self.command()
         )
     }
 
@@ -238,17 +242,18 @@ pub(super) async fn ask_as_json<T: DeserializeOwned>(
     let output = run(program, &arguments, question_text(instructions, messages), ANSWER_TIME).await?;
     // A failure can come with exit code 0, so only the answer itself counts.
     let Ok(answer) = serde_json::from_str::<Answer>(&output.answer) else {
-        bail!("Claude gave no answer that can be read. {}", shortened(&output.errors));
+        bail!(said!("Claude gave no answer that can be read. %{errors}", errors = shortened(&output.errors)));
     };
     if answer.is_error {
         if let Some(problem) = Agent::Claude.problem_of(program).await {
             bail!(problem);
         }
-        bail!("Claude could not answer: {}", shortened(&answer.result));
+        bail!(said!("Claude could not answer: %{result}", result = shortened(&answer.result)));
     }
     let content =
-        answer.structured_output.context("Claude gave no complete answer. Asking again can help.")?;
-    serde_json::from_value(content).context("Claude's answer could not be read. Asking again can help.")
+        answer.structured_output.context(said!("Claude gave no complete answer. Asking again can help."))?;
+    serde_json::from_value(content)
+        .context(said!("Claude's answer could not be read. Asking again can help."))
 }
 
 /// The program puts the content of a file into the question where it finds an at sign and a path, even without tools.
@@ -278,7 +283,7 @@ pub(super) fn folders(program: &Path) -> String {
 async fn run(program: &Path, arguments: &[String], question: String, time_limit: Duration) -> Result<Output> {
     // Always the same one, because the program notes each folder that it was started in.
     let folder = env::temp_dir().join("swale-claude");
-    fs::create_dir_all(&folder).context("Could not make a folder for Claude")?;
+    fs::create_dir_all(&folder).context(said!("Could not make a folder for Claude"))?;
     let mut command = Command::new(program);
     command
         .args(arguments)
@@ -294,10 +299,11 @@ async fn run(program: &Path, arguments: &[String], question: String, time_limit:
         .kill_on_drop(true);
     #[cfg(windows)]
     command.creation_flags(crate::platform::CREATE_NO_WINDOW);
-    let mut child = command.spawn().with_context(|| format!("Could not start {}", program.display()))?;
-    let mut input = child.stdin.take().context("The program takes no question")?;
-    let answer = child.stdout.take().context("The program gives no answer")?;
-    let errors = child.stderr.take().context("The program gives no errors")?;
+    let mut child =
+        command.spawn().with_context(|| said!("Could not start %{program}", program = program.display()))?;
+    let mut input = child.stdin.take().context(said!("The program takes no question"))?;
+    let answer = child.stdout.take().context(said!("The program gives no answer"))?;
+    let errors = child.stderr.take().context(said!("The program gives no errors"))?;
     let work = async {
         let send = async move {
             // It may end before it read everything. Its answer then says why.
@@ -308,16 +314,16 @@ async fn run(program: &Path, arguments: &[String], question: String, time_limit:
         let has_succeeded = child.wait().await?.success();
         Ok(Output { answer, errors, has_succeeded })
     };
-    timeout(time_limit, work)
-        .await
-        .with_context(|| format!("The program took longer than {} seconds", time_limit.as_secs()))?
+    timeout(time_limit, work).await.with_context(|| {
+        said!("The program took longer than %{seconds} seconds", seconds = time_limit.as_secs())
+    })?
 }
 
 async fn read_text(source: impl AsyncRead + Unpin) -> Result<String> {
     let mut bytes = Vec::new();
     source.take(MAX_OUTPUT as u64 + 1).read_to_end(&mut bytes).await?;
     if bytes.len() > MAX_OUTPUT {
-        bail!("The answer was too long");
+        bail!(said!("The answer was too long"));
     }
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }

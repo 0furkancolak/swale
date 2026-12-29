@@ -82,7 +82,7 @@ impl ScriptView {
             table: Some(self.name.clone()),
             undo,
             author: Author::Person,
-            outlook: Outlook::lost("Swale cannot undo a whole file of statements."),
+            outlook: Outlook::lost(tr!("Swale cannot undo a whole file of statements.")),
             more: None,
         };
         let view = cx.weak_entity();
@@ -113,7 +113,7 @@ impl ScriptView {
         cx.notify();
     }
 
-    fn render_choose(&self, label: &'static str, cx: &mut Context<Self>) -> Button {
+    fn render_choose(&self, label: String, cx: &mut Context<Self>) -> Button {
         Button::new("choose-script").outline().small().label(label).on_click(cx.listener(
             |_, _, window, cx| choose_file(window, cx, |view, path, _, cx| view.open_file(path, cx)),
         ))
@@ -125,12 +125,12 @@ impl ScriptView {
             .child(self.name.clone())
             .child(div().text_color(muted).child(readable_size(script.size)))
             .child(div().flex_1())
-            .child(self.render_choose("Another file", cx))
+            .child(self.render_choose(tr!("Another file"), cx))
             .child(
                 Button::new("review-script")
                     .primary()
                     .small()
-                    .label("Review")
+                    .label(tr!("Review"))
                     .on_click(cx.listener(|view, _, window, cx| view.review(window, cx))),
             );
         let kinds = script.kinds.iter().map(|(kind, count)| {
@@ -141,14 +141,15 @@ impl ScriptView {
         });
         let consequence = match &script.runs_in_pieces {
             _ if script.is_one_transaction() => {
-                "It runs in one transaction. When a statement fails, nothing is changed.".to_owned()
+                tr!("It runs in one transaction. When a statement fails, nothing is changed.")
             }
             Some(reason) => {
-                format!(
-                    "It cannot run in one transaction because of {reason}. What ran before an error stays."
+                tr!(
+                    "It cannot run in one transaction because of %{reason}. What ran before an error stays.",
+                    reason
                 )
             }
-            None => "What ran before an error stays.".to_owned(),
+            None => tr!("What ran before an error stays."),
         };
         v_flex()
             .size_full()
@@ -177,7 +178,7 @@ impl ScriptView {
     ) -> AnyElement {
         let read = progress.file.bytes_read.load(Ordering::Relaxed);
         let stopping = progress.clone();
-        let label_of_stop = if progress.file.is_stopped() { "Stopping" } else { "Stop" };
+        let label_of_stop = if progress.file.is_stopped() { tr!("Stopping") } else { tr!("Stop") };
         let stop = Button::new("stop-script").outline().small().label(label_of_stop);
         let stop = stop.on_click(move |_, _, _| stopping.file.stop());
         render_progress(format!("{label}, {}", sizes(read, size)), read, Some(size), stop, cx)
@@ -188,20 +189,25 @@ impl ScriptView {
 impl Render for ScriptView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let content = match &self.state {
-            State::NoFile(error) => message("Run a file of SQL", "Drop a .sql file here.", cx)
+            State::NoFile(error) => message(tr!("Run a file of SQL"), tr!("Drop a .sql file here."), cx)
                 .children(error.clone().map(|error| error_text("script-error", error, cx)))
-                .child(self.render_choose("Choose a file", cx))
+                .child(self.render_choose(tr!("Choose a file"), cx))
                 .into_any_element(),
             State::Reading { progress, size, .. } => {
-                self.render_progress_of("Reading the statements".into(), progress, *size, cx)
+                self.render_progress_of(tr!("Reading the statements"), progress, *size, cx)
             }
             State::Ready(script) => self.render_script(script, cx),
             State::Running { progress, size, statements, .. } => {
                 let done = progress.statements_run.load(Ordering::Relaxed);
-                self.render_progress_of(format!("{done} of {statements} statements"), progress, *size, cx)
+                self.render_progress_of(
+                    tr!("%{done} of %{statements} statements", done, statements),
+                    progress,
+                    *size,
+                    cx,
+                )
             }
-            State::Finished(count) => message(format!("{count} statements ran"), self.name.clone(), cx)
-                .child(self.render_choose("Another file", cx))
+            State::Finished(count) => message(tr!("%{count} statements ran", count), self.name.clone(), cx)
+                .child(self.render_choose(tr!("Another file"), cx))
                 .into_any_element(),
         };
         div()

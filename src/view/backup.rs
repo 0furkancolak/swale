@@ -46,7 +46,7 @@ pub fn open_export(connections: Vec<Connection>, window: &mut Window, cx: &mut A
     });
     let shown = form.clone();
     window.open_dialog(cx, move |dialog, _, _| {
-        dialog.title("Export connections").w(px(480.)).child(shown.clone()).on_ok(|_, _, _| false)
+        dialog.title(tr!("Export connections")).w(px(480.)).child(shown.clone()).on_ok(|_, _, _| false)
     });
     form.read(cx).passphrase.focus_handle(cx).focus(window, cx);
 }
@@ -57,9 +57,9 @@ impl ExportForm {
         let repeated = Secret::new(self.repeated.read(cx).value().to_string());
         let is_short = passphrase.expose().chars().count() < backup::MIN_PASSPHRASE_CHARS;
         self.error = if is_short {
-            Some(format!("Use at least {} characters", backup::MIN_PASSPHRASE_CHARS))
+            Some(tr!("Use at least %{shortest} characters", shortest = backup::MIN_PASSPHRASE_CHARS))
         } else if passphrase.expose() != repeated.expose() {
-            Some("The two passphrases are not the same".to_owned())
+            Some(tr!("The two passphrases are not the same"))
         } else {
             None
         };
@@ -89,7 +89,7 @@ impl ExportForm {
                 match written {
                     Some(Ok(())) => {
                         window.close_dialog(cx);
-                        window.push_notification(Notification::success("The backup was written"), cx);
+                        window.push_notification(Notification::success(tr!("The backup was written")), cx);
                     }
                     Some(Err(error)) => form.error = Some(format!("{error:#}")),
                     None => {}
@@ -105,25 +105,28 @@ fn write(path: &Path, connections: &[Connection], passphrase: &Secret) -> anyhow
     let entries = backup::collect(connections)?;
     backup::write_file(path, &backup::encrypt(&entries, passphrase)?)?;
     let read = backup::decrypt(&backup::read_file(path)?, passphrase)?;
-    anyhow::ensure!(read.len() == entries.len(), "The file does not hold every connection");
+    anyhow::ensure!(read.len() == entries.len(), said!("The file does not hold every connection"));
     Ok(())
 }
 
 impl Render for ExportForm {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let count = self.connections.len();
-        let what = format!(
-            "{count} {} with passwords, in one encrypted file. It opens only with this passphrase.",
-            if count == 1 { "connection" } else { "connections" }
+        let what = counted!(
+            count,
+            "%{count} connection with passwords, in one encrypted file. It opens only with this passphrase.",
+            "%{count} connections with passwords, in one encrypted file. It opens only with this passphrase.",
+            count
         );
-        let warning = "Swale does not keep the passphrase. If it is forgotten, nobody can open the file.";
-        let passphrase = Input::new(&self.passphrase).id("backup-passphrase").aria_label("Passphrase");
+        let warning =
+            tr!("Swale does not keep the passphrase. If it is forgotten, nobody can open the file.");
+        let passphrase = Input::new(&self.passphrase).id("backup-passphrase").aria_label(tr!("Passphrase"));
         let repeated =
-            Input::new(&self.repeated).id("backup-passphrase-again").aria_label("Passphrase again");
+            Input::new(&self.repeated).id("backup-passphrase-again").aria_label(tr!("Passphrase again"));
         let is_working = self.working.is_some();
         let export = Button::new("export-connections")
             .primary()
-            .label("Choose a place…")
+            .label(tr!("Choose a place…"))
             .loading(is_working)
             .disabled(is_working)
             .on_click(cx.listener(|form, _, window, cx| form.choose_place(window, cx)));
@@ -133,8 +136,8 @@ impl Render for ExportForm {
             .child(div().text_sm().child(what))
             .child(
                 v_form()
-                    .child(field().label("Passphrase").child(passphrase))
-                    .child(field().label("Passphrase again").child(repeated)),
+                    .child(field().label(tr!("Passphrase")).child(passphrase))
+                    .child(field().label(tr!("Passphrase again")).child(repeated)),
             )
             .child(div().text_sm().font_medium().child(warning))
             .children(self.error.clone().map(|error| error_text("export-error", error, cx)))
@@ -196,7 +199,7 @@ pub fn open_import(
         Ok(file) => (file, None),
         Err(error) => (Vec::new(), Some(format!("{error:#}"))),
     };
-    let form = show_import("Import connections", saved, Some(file), window, cx);
+    let form = show_import(tr!("Import connections"), saved, Some(file), window, cx);
     form.update(cx, |form, _| form.error = error);
     form.read(cx).passphrase.focus_handle(cx).focus(window, cx);
     form
@@ -205,7 +208,7 @@ pub fn open_import(
 /// For entries that are open already, such as those from iCloud Keychain.
 #[cfg(target_os = "macos")]
 pub fn open_entries(
-    title: &'static str,
+    title: String,
     entries: Vec<Entry>,
     saved: Vec<Connection>,
     window: &mut Window,
@@ -217,7 +220,7 @@ pub fn open_entries(
 }
 
 fn show_import(
-    title: &'static str,
+    title: String,
     saved: Vec<Connection>,
     file: Option<Vec<u8>>,
     window: &mut Window,
@@ -233,7 +236,7 @@ fn show_import(
     });
     let shown = form.clone();
     window.open_dialog(cx, move |dialog, _, _| {
-        dialog.title(title).w(px(520.)).child(shown.clone()).on_ok(|_, _, _| false)
+        dialog.title(title.clone()).w(px(520.)).child(shown.clone()).on_ok(|_, _, _| false)
     });
     form
 }
@@ -258,7 +261,7 @@ impl ImportForm {
             _ = form.update(cx, |form, cx| {
                 form.working = None;
                 match opened {
-                    Ok(entries) if entries.is_empty() => form.error = Some("The backup is empty".into()),
+                    Ok(entries) if entries.is_empty() => form.error = Some(tr!("The backup is empty")),
                     Ok(entries) => form.offer(entries),
                     Err(error) => form.error = Some(format!("{error:#}")),
                 }
@@ -300,10 +303,14 @@ impl ImportForm {
     fn render_offered(&self, index: usize, offered: &Offered, cx: &mut Context<Self>) -> Div {
         let connection = &offered.entry.connection;
         let host = crate::connection_url::parse(&connection.url).map(|pasted| pasted.url.summary());
-        let detail = format!("{}, {}", connection.environment_label(), visible(&host.unwrap_or_default()));
+        let detail =
+            format!("{}, {}", tr!(connection.environment_label()), visible(&host.unwrap_or_default()));
         let replaced = self.saved.iter().find(|saved| saved.id == connection.id);
         let warning = replaced.map(|saved| {
-            let text = format!("Replaces {}, which is here already, and its password", visible(&saved.name));
+            let text = tr!(
+                "Replaces %{saved}, which is here already, and its password",
+                saved = visible(&saved.name)
+            );
             div().text_sm().text_color(cx.theme().danger).child(text)
         });
         let checkbox = Checkbox::new(("take-over", index))
@@ -329,15 +336,16 @@ impl Render for ImportForm {
         let error = self.error.clone().map(|error| error_text("import-error", error, cx));
         let content = v_flex().pt_2().gap_4();
         if self.offered.is_empty() {
-            let passphrase = Input::new(&self.passphrase).id("import-passphrase").aria_label("Passphrase");
+            let passphrase =
+                Input::new(&self.passphrase).id("import-passphrase").aria_label(tr!("Passphrase"));
             let open = Button::new("open-backup")
                 .primary()
-                .label("Open")
+                .label(tr!("Open"))
                 .loading(is_working)
                 .disabled(is_working || self.file.is_none())
                 .on_click(cx.listener(|form, _, _, cx| form.open_file(cx)));
             return content
-                .child(v_form().child(field().label("Passphrase of the file").child(passphrase)))
+                .child(v_form().child(field().label(tr!("Passphrase of the file")).child(passphrase)))
                 .children(error)
                 .child(h_flex().justify_end().child(open));
         }
@@ -349,7 +357,7 @@ impl Render for ImportForm {
             .collect();
         let take = Button::new("take-over-chosen")
             .primary()
-            .label("Import")
+            .label(tr!("Import"))
             .loading(is_working)
             .disabled(is_working || !self.offered.iter().any(|offered| offered.is_chosen))
             .on_click(cx.listener(|form, _, window, cx| form.take_over(window, cx)));

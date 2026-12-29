@@ -19,16 +19,16 @@ pub struct SideSwitch {
 
 impl Render for SideSwitch {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let choice = |id: &'static str, label: &'static str, side: Side| {
+        let choice = |id: &'static str, label: String, side: Side| {
             Button::new(id).ghost().small().label(label).selected(side == self.shown).on_click(cx.listener(
                 move |switch, _, window, cx| {
                     _ = switch.workbench.update(cx, |workbench, cx| workbench.show_side(side, window, cx));
                 },
             ))
         };
-        h_flex().flex_shrink_0().gap_1().child(choice("show-data", "Data", Side::Data)).child(choice(
+        h_flex().flex_shrink_0().gap_1().child(choice("show-data", tr!("Data"), Side::Data)).child(choice(
             "show-structure",
-            "Structure",
+            tr!("Structure"),
             Side::Structure,
         ))
     }

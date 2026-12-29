@@ -45,6 +45,7 @@ use crate::{
     },
     db::{Engine, QueryResult, Server, edit::Changed},
     guard::{Approval, Approvals, Author, Class, NeedsApproval, classify},
+    language::in_english,
     runtime,
     schema::{Schema, read_schema},
     settings::Settings,
@@ -211,7 +212,7 @@ pub struct QueryTab {
 pub fn title(number: usize, saved_as: Option<&str>) -> SharedString {
     match saved_as {
         Some(name) => name.rsplit('/').next().unwrap_or(name).to_owned().into(),
-        None => format!("Query {number}").into(),
+        None => tr!("Query %{number}", number).into(),
     }
 }
 
@@ -399,10 +400,13 @@ impl QueryTab {
     fn ask(&mut self, request: String, window: &mut Window, cx: &mut Context<Self>) {
         let failed = self.answers.get(self.current_answer).and_then(|answer| match &answer.shown {
             // Of several statements, only one failed.
-            Shown::Failed(error) => Some(match self.statements.len() {
-                0 | 1 => error.clone(),
-                _ => format!("{error}\n\nIt was about this statement:\n{}", answer.statement),
-            }),
+            Shown::Failed(error) => {
+                let error = in_english(|| format!("{error:#}"));
+                Some(match self.statements.len() {
+                    0 | 1 => error,
+                    _ => format!("{error}\n\nIt was about this statement:\n{}", answer.statement),
+                })
+            }
             _ => None,
         });
         let query = self.text(cx).trim().to_owned();
@@ -470,9 +474,9 @@ impl QueryTab {
         question: Option<Question>,
         cx: &mut Context<Self>,
     ) -> anyhow::Result<Entity<TerminalView>> {
-        let agent = program::chosen().context("No program was found to ask")?;
+        let agent = program::chosen().context(said!("No program was found to ask"))?;
         let program = agent.path().with_context(|| agent.not_found())?;
-        let place = approval::place_of(&self.place.server, cx).context("This connection is gone")?;
+        let place = approval::place_of(&self.place.server, cx).context(said!("This connection is gone"))?;
         let session = Session::new(self.saved_queries().folder(), &place.connection.id, &place.database);
         session.describe(self.engine(), &schema.describe())?;
         let prompt = question.map(|question| session.ask(file, &question)).transpose()?;
@@ -611,7 +615,7 @@ impl QueryTab {
             return;
         }
         if statements.len() > MAX_STATEMENTS {
-            let advice = format!("Select at most {MAX_STATEMENTS} statements to run at once.");
+            let advice = tr!("Select at most %{count} statements to run at once.", count = MAX_STATEMENTS);
             return window.push_notification(Notification::error(advice), cx);
         }
         let engine = self.engine();
@@ -745,34 +749,35 @@ impl QueryTab {
             Some(count) => count as usize,
             None => changed.result.rows.len(),
         });
-        let mut status = format!("{milliseconds} ms");
+        let mut status = tr!("%{milliseconds} ms", milliseconds);
         let shown = match result {
             Ok(Changed { result, .. }) if purpose == Purpose::Plan => {
                 match read_plan(&plan_text(&result), self.engine()) {
                     Ok(steps) => Shown::Plan(steps),
-                    Err(error) => Shown::Failed(format!("{error:#}")),
+                    Err(error) => Shown::Failed(error),
                 }
             }
             Ok(Changed { result, affected_rows }) if result.columns.is_empty() => {
                 if let Some(count) = affected_rows {
-                    status = format!("{} in {milliseconds} ms", format_changed_rows(count));
+                    status =
+                        tr!("%{rows} in %{milliseconds} ms", rows = format_changed_rows(count), milliseconds);
                 }
                 Shown::Done
             }
             Ok(Changed { result, .. }) => {
                 let rows = format_row_count(result.rows.len(), result.is_cut, None);
-                status = format!("{rows} in {milliseconds} ms");
+                status = tr!("%{rows} in %{milliseconds} ms", rows, milliseconds);
                 let grid = cx.new(|cx| new_grid_state(window, cx));
                 replace_grid(&grid, Grid::of_result(result, cx), cx);
                 let export = cx.new(|_| ExportButton::new(grid.clone(), "query".into()));
                 Shown::Rows { grid, chart: None, export }
             }
             Err(_) if is_stopping => Shown::Stopped,
-            Err(error) => Shown::Failed(format!("{error:#}")),
+            Err(error) => Shown::Failed(error),
         };
         let error = match &shown {
-            Shown::Failed(error) => Some(error.clone()),
-            Shown::Stopped => Some("Stopped".to_owned()),
+            Shown::Failed(error) => Some(format!("{error:#}")),
+            Shown::Stopped => Some(tr!("Stopped")),
             _ => None,
         };
         let has_failed = error.is_some();
@@ -800,7 +805,7 @@ impl QueryTab {
         cx.spawn_in(window, async move |_, cx| {
             if let Err(error) = cancelled.await {
                 _ = cx.update(|window, cx| {
-                    let text = format!("The query could not be stopped: {error:#}");
+                    let text = tr!("The query could not be stopped: %{error}", error = format!("{error:#}"));
                     window.push_notification(Notification::error(text), cx);
                 });
             }
@@ -854,11 +859,11 @@ impl QueryTab {
             window,
             cx,
         );
-        list.placeholder = "Search earlier queries";
-        list.nothing = "No queries yet";
+        list.placeholder = tr!("Search earlier queries");
+        list.nothing = tr!("No queries yet");
         list.footer = Some(Rc::new(move |_, _| {
             let tab = tab.clone();
-            let clear = Button::new("clear-history").ghost().small().label("Clear history").on_click(
+            let clear = Button::new("clear-history").ghost().small().label(tr!("Clear history")).on_click(
                 move |_, window, cx| {
                     window.close_dialog(cx);
                     _ = tab.update(cx, |tab, cx| tab.confirm_clearing_history(window, cx));
@@ -874,10 +879,10 @@ impl QueryTab {
         window.open_alert_dialog(cx, move |alert, _, _| {
             let tab = tab.clone();
             alert
-                .title("Clear the history?")
-                .description("Every earlier query of this connection is deleted. Saved queries stay.")
+                .title(tr!("Clear the history?"))
+                .description(tr!("Every earlier query of this connection is deleted. Saved queries stay."))
                 .show_cancel(true)
-                .ok_text("Clear")
+                .ok_text(tr!("Clear"))
                 .ok_variant(ButtonVariant::Danger)
                 .on_ok(move |_, window, cx| {
                     let cleared = tab.read_with(cx, |tab, _| tab.history().clear());
@@ -952,14 +957,14 @@ impl QueryTab {
 
     fn save_as_new(&mut self, name: &str, cx: &mut Context<Self>) -> anyhow::Result<()> {
         if self.saved_queries().exists(name)? {
-            anyhow::bail!("There is already a query with this name");
+            anyhow::bail!(said!("There is already a query with this name"));
         }
         self.save_as(name, cx)
     }
 
     fn ask_for_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let tab = cx.entity().downgrade();
-        ask_for_name("Save query", "Save", String::new(), window, cx, move |name, cx| {
+        ask_for_name(tr!("Save query"), tr!("Save"), String::new(), window, cx, move |name, cx| {
             tab.update(cx, |tab, cx| tab.save_as_new(name, cx)).unwrap_or(Ok(()))
         });
     }
@@ -985,7 +990,7 @@ impl QueryTab {
                     .ghost()
                     .xsmall()
                     .icon(IconName::Trash)
-                    .tooltip("Delete")
+                    .tooltip(tr!("Delete"))
                     .on_click(move |_, window, cx| {
                         cx.stop_propagation();
                         window.close_dialog(cx);
@@ -1009,8 +1014,8 @@ impl QueryTab {
                 Err(error) => window.push_notification(Notification::error(format!("{error:#}")), cx),
             };
         let mut list = PickList::new(queries, search, describe, choose, window, cx);
-        list.placeholder = "Search saved queries";
-        list.nothing = "Nothing saved yet. Press Cmd+S in a query.";
+        list.placeholder = tr!("Search saved queries");
+        list.nothing = tr!("Nothing saved yet. Press Cmd+S in a query.");
         list.open(window, cx);
     }
 
@@ -1037,7 +1042,7 @@ impl QueryTab {
             true
         });
         if !is_formatted {
-            let text = "This text was left as it is, because formatting would change its meaning.";
+            let text = tr!("This text was left as it is, because formatting would change its meaning.");
             window.push_notification(Notification::warning(text), cx);
         }
         self.on_text_change(window, cx);
@@ -1071,17 +1076,17 @@ impl QueryTab {
             Button::new("stop-query")
                 .outline()
                 .icon(IconName::Square)
-                .label("Stop")
+                .label(tr!("Stop"))
                 .loading(run.is_stopping)
-                .tooltip_with_action("Stop on the server", &StopQuery, Some(KEY_CONTEXT))
+                .tooltip_with_action(tr!("Stop on the server"), &StopQuery, Some(KEY_CONTEXT))
                 .on_click(cx.listener(|tab, _, window, cx| tab.stop(window, cx)))
         } else {
             Button::new("run-query")
                 .primary()
-                .label("Run")
+                .label(tr!("Run"))
                 .disabled(is_empty)
                 .tooltip_with_action(
-                    "The statement at the cursor, or the selection",
+                    tr!("The statement at the cursor, or the selection"),
                     &RunQuery,
                     Some(KEY_CONTEXT),
                 )
@@ -1090,36 +1095,41 @@ impl QueryTab {
         let run_all = Button::new("run-all")
             .outline()
             .small()
-            .label("Run all")
+            .label(tr!("Run all"))
             .disabled(self.statements.len() < 2 || is_running)
-            .tooltip_with_action("Every statement, one after the other", &RunAll, Some(KEY_CONTEXT))
+            .tooltip_with_action(tr!("Every statement, one after the other"), &RunAll, Some(KEY_CONTEXT))
             .on_click(cx.listener(|tab, _, window, cx| tab.run_all(window, cx)));
         let explain = self.can_explain().then(|| {
             Button::new("explain-query")
                 .ghost()
                 .small()
-                .label("Explain")
+                .label(tr!("Explain"))
                 .disabled(is_empty || is_running)
-                .tooltip_with_action("How the server would run it", &ExplainQuery, Some(KEY_CONTEXT))
+                .tooltip_with_action(tr!("How the server would run it"), &ExplainQuery, Some(KEY_CONTEXT))
                 .on_click(cx.listener(|tab, _, window, cx| tab.explain(Measure::Estimate, window, cx)))
         });
         let shows_files = cx.global::<Settings>().shows_query_files;
         let files = Button::new("toggle-query-files")
             .ghost()
             .small()
-            .label("Files")
+            .label(tr!("Files"))
             .selected(shows_files)
-            .tooltip(if shows_files { "Hide the query files" } else { "Show the query files" })
+            .tooltip(if shows_files { tr!("Hide the query files") } else { tr!("Show the query files") })
             .on_click(move |_, window, cx| {
                 settings::change(|all| all.shows_query_files = !shows_files, window, cx);
             });
         let history = Button::new("query-history")
             .ghost()
             .small()
-            .label("History")
-            .tooltip_with_action("Earlier queries", &ShowHistory, Some(KEY_CONTEXT))
+            .label(tr!("History"))
+            .tooltip_with_action(tr!("Earlier queries"), &ShowHistory, Some(KEY_CONTEXT))
             .on_click(cx.listener(|tab, _, window, cx| tab.show_history(window, cx)));
+        // A terminal beside it leaves little room, and German words are long.
         bar(cx)
+            .h_auto()
+            .min_h_10()
+            .py_1()
+            .flex_wrap()
             .border_t_1()
             .child(run.small())
             .child(run_all)
@@ -1137,14 +1147,14 @@ impl QueryTab {
         let is_saved = self.saved.as_ref().is_some_and(|(_, saved_text)| *saved_text == text);
         let name = self.saved_as().map(|name| {
             let name = Label::new(name.to_owned()).id("query-saved-as").truncate();
-            div().max_w(px(180.)).text_xs().text_color(cx.theme().muted_foreground).child(name)
+            div().min_w_0().max_w(px(180.)).text_xs().text_color(cx.theme().muted_foreground).child(name)
         });
         let save = Button::new("save")
             .outline()
             .small()
-            .label("Save")
+            .label(tr!("Save"))
             .disabled(is_saved || text.trim().is_empty())
-            .tooltip_with_action("Save this query", &SaveQuery, Some(KEY_CONTEXT))
+            .tooltip_with_action(tr!("Save this query"), &SaveQuery, Some(KEY_CONTEXT))
             .on_click(cx.listener(|tab, _, window, cx| tab.save(window, cx)));
         h_flex().min_w_0().gap_2().children(name).child(save)
     }
@@ -1152,13 +1162,17 @@ impl QueryTab {
     fn render_menu(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let focus = self.text.focus_handle(cx);
         let can_explain = self.can_explain();
-        let button = Button::new("query-menu").ghost().small().icon(IconName::Ellipsis).tooltip("More");
+        let button = Button::new("query-menu").ghost().small().icon(IconName::Ellipsis).tooltip(tr!("More"));
         button.dropdown_menu(move |menu, _, _| {
             let menu = menu
                 .action_context(focus.clone())
-                .menu("Format", Box::new(FormatQuery))
-                .menu("Comment lines", Box::new(ToggleComment));
-            if can_explain { menu.separator().menu("Run and explain", Box::new(ExplainAndRun)) } else { menu }
+                .menu(tr!("Format"), Box::new(FormatQuery))
+                .menu(tr!("Comment lines"), Box::new(ToggleComment));
+            if can_explain {
+                menu.separator().menu(tr!("Run and explain"), Box::new(ExplainAndRun))
+            } else {
+                menu
+            }
         })
     }
 
@@ -1177,7 +1191,7 @@ impl QueryTab {
                 .small()
                 .icon(IconName::Pin)
                 .selected(answer.is_pinned)
-                .tooltip(if answer.is_pinned { "Unpin" } else { "Pin, so the next run keeps it" })
+                .tooltip(if answer.is_pinned { tr!("Unpin") } else { tr!("Pin, so the next run keeps it") })
                 .on_click(cx.listener(|tab, _, _, cx| tab.toggle_pin(cx)))
         });
         let (chart, export) = match &answer.shown {
@@ -1187,7 +1201,7 @@ impl QueryTab {
                     .small()
                     .icon(IconName::ChartLine)
                     .selected(chart.is_some())
-                    .tooltip("Chart")
+                    .tooltip(tr!("Chart"))
                     .on_click(cx.listener(|tab, _, _, cx| tab.toggle_chart(cx)));
                 (Some(chart), Some(export.clone()))
             }
@@ -1226,14 +1240,14 @@ impl QueryTab {
         let fix = Button::new("fix-query")
             .primary()
             .small()
-            .label("Fix with AI")
-            .tooltip("Sends the query and this error")
+            .label(tr!("Fix with AI"))
+            .tooltip(tr!("Sends the query and this error"))
             .on_click(cx.listener(|tab, _, window, cx| tab.ask("Fix this query.".into(), window, cx)));
         let review = Button::new("run-and-change")
             .outline()
             .small()
             .icon(IconName::Pencil)
-            .label("Run and change data")
+            .label(tr!("Run and change data"))
             .on_click(cx.listener(|tab, _, window, cx| tab.open_review(window, cx)));
         let current = current.map(|answer| {
             let button = match answer.shown {
@@ -1255,15 +1269,15 @@ impl QueryTab {
         let take = Button::new("take-text-of-file")
             .outline()
             .small()
-            .label("Show the new text")
+            .label(tr!("Show the new text"))
             .on_click(cx.listener(|tab, _, window, cx| tab.take_text_of_file(window, cx)));
-        let keep = Button::new("keep-own-text").ghost().small().label("Keep mine").on_click(cx.listener(
-            |tab, _, window, cx| {
+        let keep = Button::new("keep-own-text").ghost().small().label(tr!("Keep mine")).on_click(
+            cx.listener(|tab, _, window, cx| {
                 tab.other_text = None;
                 tab.save(window, cx);
-            },
-        ));
-        let text = "This query was changed in its file while you changed it here.";
+            }),
+        );
+        let text = tr!("This query was changed in its file while you changed it here.");
         Some(bar(cx).child(div().flex_1().min_w_0().truncate().child(text)).child(take).child(keep))
     }
 
@@ -1272,14 +1286,14 @@ impl QueryTab {
             Button::new("restart-claude")
                 .outline()
                 .small()
-                .label("Start again")
+                .label(tr!("Start again"))
                 .on_click(cx.listener(|tab, _, window, cx| tab.open_claude(None, window, cx)))
         });
         let close = Button::new("close-claude")
             .ghost()
             .small()
             .icon(IconName::Close)
-            .tooltip(format!("End {}", claude.agent.name()))
+            .tooltip(tr!("End %{agent}", agent = claude.agent.name()))
             .on_click(cx.listener(|tab, _, window, cx| tab.close_claude(window, cx)));
         v_flex()
             .id("claude")
@@ -1341,7 +1355,9 @@ async fn send(
             let result = server.run_bound(&job.statement, &job.values, max_rows).await;
             // shortcut: the review cannot show bound values, allow it once a `Change` can carry them
             result.map_err(|error| match error.is::<NeedsApproval>() {
-                true => anyhow!("This may change data, which works only with the values written in the text"),
+                true => anyhow!(said!(
+                    "This may change data, which works only with the values written in the text"
+                )),
                 false => error,
             })?
         }
@@ -1359,8 +1375,12 @@ fn describe_entry(entry: &Entry, now: u64) -> Pick {
     let age = history::age(entry.time, now);
     let outcome = match (&entry.error, entry.rows) {
         (Some(error), _) => error.split_whitespace().collect::<Vec<_>>().join(" "),
-        (None, Some(rows)) => format!("{} in {} ms", format_row_count(rows, false, None), entry.milliseconds),
-        (None, None) => format!("{} ms", entry.milliseconds),
+        (None, Some(rows)) => tr!(
+            "%{rows} in %{milliseconds} ms",
+            rows = format_row_count(rows, false, None),
+            milliseconds = entry.milliseconds
+        ),
+        (None, None) => tr!("%{milliseconds} ms", milliseconds = entry.milliseconds),
     };
     let place = if entry.database.is_empty() { String::new() } else { format!("{}, ", entry.database) };
     Pick {
@@ -1400,7 +1420,7 @@ impl Render for QueryTab {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let editor = Editor::new(&self.text)
             .appearance(false)
-            .aria_label("Query")
+            .aria_label(tr!("Query"))
             .h(relative(1.))
             .text_sm()
             .font_family(cx.theme().mono_font_family.clone());

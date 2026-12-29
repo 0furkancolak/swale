@@ -155,7 +155,7 @@ impl MongoDb {
         let mut found =
             database.list_collections().filter(doc! { "name": &relation.name }).await.map_err(describe)?;
         if !found.advance().await.map_err(describe)? {
-            bail!("{} no longer exists", relation.name);
+            bail!(said!("%{relation} no longer exists", relation = relation.name));
         }
         // Views may leave the id out, and measurements in a time series are not sorted by it.
         let has_id_order = matches!(
@@ -226,8 +226,10 @@ impl MongoDb {
 
     /// Takes a command as the server documents it, such as `{"find": "users", "limit": 20}`.
     pub async fn run(&self, statement: &str, max_rows: usize) -> Result<QueryResult> {
-        let command: Document = serde_json::from_str(statement)
-            .context(r#"This is not a JSON command like {"find": "users", "limit": 20}"#)?;
+        let command: Document = serde_json::from_str(statement).context(said!(
+            "This is not a JSON command like %{example}",
+            example = r#"{"find": "users", "limit": 20}"#
+        ))?;
         check_reads_only(&command)?;
 
         let mut fields = Fields::default();
@@ -258,7 +260,7 @@ impl MongoDb {
     }
 
     pub async fn document_tree(&self, table: &Table, key: &[String]) -> Result<Node> {
-        let document = self.document(table, key).await?.context("This document no longer exists")?;
+        let document = self.document(table, key).await?.context(said!("This document no longer exists"))?;
         Ok(node_of(Bson::Document(document)))
     }
 
@@ -318,9 +320,9 @@ fn whole_number(document: &Document, name: &str) -> Option<u64> {
 }
 
 async fn client_options(url: &str, password: Option<&str>) -> Result<ClientOptions> {
-    let mut url = Url::parse(url).context("This is not a valid connection URL")?;
+    let mut url = Url::parse(url).context(said!("This is not a valid connection URL"))?;
     if password.is_some() && url.set_password(password).is_err() {
-        bail!("This is not a valid connection URL");
+        bail!(said!("This is not a valid connection URL"));
     }
     let mut options = ClientOptions::parse(url.as_str()).await.map_err(describe)?;
     options.app_name = Some("Swale".to_owned());
@@ -339,11 +341,15 @@ fn find_command(table: &Table, selection: &Selection, position: &Position, limit
     let mut filter = Document::new();
     if !selection.filter.trim().is_empty() {
         filter = serde_json::from_str(&selection.filter).with_context(|| {
-            format!("The filter is not a JSON object like {}", Engine::MongoDb.filter_example())
+            tr!(
+                "The filter is not a JSON object like %{filter_example}",
+                filter_example = Engine::MongoDb.filter_example()
+            )
         })?;
     }
     if let Position::AfterKey(last) = position {
-        let last: Bson = serde_json::from_str(last.first().context("The page has no place to start from")?)?;
+        let last: Bson =
+            serde_json::from_str(last.first().context(said!("The page has no place to start from"))?)?;
         // A plain "$gt" only finds ids of the same type.
         let after_last = doc! { "$expr": { "$gt": [format!("${ID}"), { "$literal": last }] } };
         filter = doc! { "$and": [filter, after_last] };
@@ -369,15 +375,15 @@ fn find_command(table: &Table, selection: &Selection, position: &Position, limit
 }
 
 fn check_reads_only(command: &Document) -> Result<()> {
-    let Some((name, value)) = command.iter().next() else { bail!("The command is empty") };
+    let Some((name, value)) = command.iter().next() else { bail!(said!("The command is empty")) };
     if !READ_COMMANDS.contains(&name.as_str()) {
-        bail!("Swale only runs commands that read: {}", READ_COMMANDS.join(", "));
+        bail!(said!("Swale only runs commands that read: %{commands}", commands = READ_COMMANDS.join(", ")));
     }
     if let (Bson::Document(explained), "explain") = (value, name.as_str()) {
         check_reads_only(explained)?;
     }
     if let Some(stage) = WRITING_STAGES.into_iter().find(|stage| mentions(command, stage)) {
-        bail!("Swale only runs commands that read, and {stage} writes");
+        bail!(said!("Swale only runs commands that read, and %{stage} writes", stage));
     }
     Ok(())
 }
@@ -523,8 +529,8 @@ fn why_no_server(message: &str) -> String {
         .and_then(|rest| rest.split(", labels:").next())
         .map(|cause| cause.trim_start_matches("I/O error: "));
     match cause {
-        Some(cause) => format!("No server answered: {cause}"),
-        None => "No server answered in time. Is it running, and is the address right?".to_owned(),
+        Some(cause) => tr!("No server answered: %{cause}", cause),
+        None => tr!("No server answered in time. Is it running, and is the address right?"),
     }
 }
 

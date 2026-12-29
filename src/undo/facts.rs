@@ -53,36 +53,44 @@ pub async fn read(session: &mut impl SqlSession, schema: &str, name: &str) -> Re
         let exact = session.dialect().exact(&data_type);
         let Some(exact) = exact else {
             let column = text(row, 0)?;
-            return refuse(format!(
-                "Swale cannot keep values of the type {data_type}, as in {name}.{column}."
+            return refuse(tr!(
+                "Swale cannot keep values of the type %{data_type}, as in %{name}.%{column}.",
+                data_type,
+                name,
+                column
             ));
         };
         if let Some(place) = row.get(2).cloned().flatten() {
-            key.push((place.parse::<usize>().context("The place of a key column is not a number")?, index));
+            key.push((
+                place.parse::<usize>().context(said!("The place of a key column is not a number"))?,
+                index,
+            ));
         }
         let (is_generated, sets_itself) = (is_true(row, 3), is_true(row, 4));
         kept_columns.push(KeptColumn { name: text(row, 0)?, data_type, exact, is_generated, sets_itself });
     }
     if kept_columns.is_empty() {
-        return refuse(format!("{name} no longer exists."));
+        return refuse(tr!("%{name} no longer exists.", name));
     }
     if key.is_empty() {
-        return refuse(format!("{name} has no primary key, so nothing names its rows."));
+        return refuse(tr!("%{name} has no primary key, so nothing names its rows.", name));
     }
     key.sort_unstable();
     let key: Vec<usize> = key.into_iter().map(|(_, index)| index).collect();
     if let Some(index) = key.iter().find(|index| !kept_columns[**index].exact.names_a_row()) {
         let column = &kept_columns[*index];
-        return refuse(format!(
-            "The key {} of {name} has the type {}, which does not name a row exactly.",
-            column.name, column.data_type
+        return refuse(tr!(
+            "The key %{column} of %{name} has the type %{data_type}, which does not name a row exactly.",
+            column = column.name,
+            name,
+            data_type = column.data_type
         ));
     }
 
     let about = session.rows(&place.about()).await?;
-    let about = about.first().with_context(|| format!("{name} no longer exists"))?;
+    let about = about.first().with_context(|| said!("%{name} no longer exists", name))?;
     if let Some(reason) = about.get(1).and_then(Option::as_deref).filter(|reason| !reason.is_empty()) {
-        return refuse(format!("{name} {reason}"));
+        return refuse(format!("{name} {}", tr!(reason)));
     }
     let referenced_by = read_references(&session.rows(&place.references()).await?)?;
     let refers_to_itself = referenced_by.iter().any(|own| own.schema == schema && own.table == name);
@@ -263,7 +271,7 @@ fn quote(engine: Engine, name: &str) -> String {
 }
 
 fn text(row: &Row, index: usize) -> Result<String> {
-    row.get(index).cloned().flatten().context("The server left out a value it always sends")
+    row.get(index).cloned().flatten().context(said!("The server left out a value it always sends"))
 }
 
 fn is_true(row: &Row, index: usize) -> bool {

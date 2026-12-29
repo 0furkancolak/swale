@@ -40,6 +40,8 @@ redis = { version = "1", default-features = false, features = ["tokio-native-tls
 reqwest = { version = "0.13", default-features = false, features = ["json", "native-tls", "stream"] }
 postgres-protocol = "0.6"
 roxmltree = "0.21"
+# The languages of the window. The kit has it already, and its texts follow the same choice.
+rust-i18n = "4"
 rusqlite = { version = "0.44", default-features = false, features = ["bundled", "column_decltype", "hooks"] }
 serde = { version = "1", features = ["derive"] }
 # A MongoDB command is named by its first key, so the order has to survive.
@@ -47,6 +49,8 @@ serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
 sha1 = "0.11"
 sha2 = "0.11"
 sqlformat = "0.5.1"
+# Which language the system speaks.
+sys-locale = "0.3"
 tiberius = { version = "0.13", default-features = false, features = ["native-tls", "tds80", "time"] }
 tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
 tokio-native-tls = "0.3"

@@ -34,21 +34,25 @@ impl Summary {
 
     fn compare_table(&mut self, old: &Table, new: &Table) {
         let name = &new.name;
-        self.compare(&old.columns, &new.columns, |column| format!("Column {name}.{}", column.name));
+        self.compare(&old.columns, &new.columns, |column| {
+            tr!("Column %{name}.%{column}", name, column = column.name)
+        });
         self.compare(&old.indexes, &new.indexes, |index| {
             let parts = index.parts.iter().map(|part| match &part.value {
                 IndexValue::Column(text) | IndexValue::Expression(text) => text.as_str(),
             });
-            let kind = if index.is_unique { "Unique index" } else { "Index" };
-            format!("{kind} on {name} ({})", parts.collect::<Vec<_>>().join(", "))
+            let kind = if index.is_unique { tr!("Unique index") } else { tr!("Index") };
+            tr!("%{kind} on %{name} (%{parts})", kind, name, parts = parts.collect::<Vec<_>>().join(", "))
         });
-        self.compare(&old.checks, &new.checks, |check| format!("Check on {name}: {}", check.expression));
-        self.compare_text(&format!("Note of {name}"), old.note.as_deref(), new.note.as_deref());
+        self.compare(&old.checks, &new.checks, |check| {
+            tr!("Check on %{name}: %{expression}", name, expression = check.expression)
+        });
+        self.compare_text(&tr!("Note of %{name}", name), old.note.as_deref(), new.note.as_deref());
         if old.primary_key != new.primary_key {
-            self.changed.push(format!("Primary key of {name}"));
+            self.changed.push(tr!("Primary key of %{name}", name));
         }
         if (&old.color, &old.alias) != (&new.color, &new.alias) {
-            self.changed.push(format!("Look of {name}"));
+            self.changed.push(tr!("Look of %{name}", name));
         }
     }
 
@@ -66,28 +70,29 @@ impl Summary {
 pub fn summarize(old: &Design, new: &Design) -> Summary {
     let mut summary = Summary::default();
     let names = |tables: &[Table]| tables.iter().map(|table| table.name.clone()).collect::<Vec<_>>();
-    summary.compare(&names(&old.tables), &names(&new.tables), |name| format!("Table {name}"));
+    summary.compare(&names(&old.tables), &names(&new.tables), |name| tr!("Table %{name}", name));
     for table in &new.tables {
         if let Some(before) = old.table(&table.name) {
             summary.compare_table(before, table);
         }
     }
     summary.compare(&old.relations, &new.relations, describe_relation);
-    summary.compare(&old.enums, &new.enums, |item| format!("Enum {}", item.name));
+    summary.compare(&old.enums, &new.enums, |item| tr!("Enum %{item}", item = item.name));
     for item in &new.enums {
         if let Some(before) = old.enums.iter().find(|before| before.name == item.name) {
-            summary
-                .compare(&before.values, &item.values, |value| format!("Value {}.{}", item.name, value.name));
+            summary.compare(&before.values, &item.values, |value| {
+                tr!("Value %{item}.%{value}", item = item.name, value = value.name)
+            });
         }
     }
-    summary.compare(&old.groups, &new.groups, |group| format!("Group {}", group.name));
-    summary.compare_text("Name of the project", old.name.as_deref(), new.name.as_deref());
+    summary.compare(&old.groups, &new.groups, |group| tr!("Group %{group}", group = group.name));
+    summary.compare_text(&tr!("Name of the project"), old.name.as_deref(), new.name.as_deref());
     summary.compare_text(
-        "Database of the project",
+        &tr!("Database of the project"),
         old.database_type.as_deref(),
         new.database_type.as_deref(),
     );
-    summary.compare_text("Note of the project", old.note.as_deref(), new.note.as_deref());
+    summary.compare_text(&tr!("Note of the project"), old.note.as_deref(), new.note.as_deref());
     summary
 }
 
@@ -99,7 +104,7 @@ pub fn lost_text(old: (&str, &[Problem]), new: (&str, &[Problem])) -> Vec<String
     };
     let kept = comments(new.0);
     let lost_comments = comments(old.0).into_iter().filter(|comment| !kept.contains(comment));
-    let mut lost: Vec<_> = lost_comments.map(|comment| format!("Comment {comment}")).collect();
+    let mut lost: Vec<_> = lost_comments.map(|comment| tr!("Comment %{comment}", comment)).collect();
     let is_kept = |notice: &&Problem| new.1.iter().any(|other| other.message == notice.message);
     lost.extend(old.1.iter().filter(|notice| !is_kept(notice)).map(|notice| notice.message.clone()));
     lost
@@ -107,7 +112,7 @@ pub fn lost_text(old: (&str, &[Problem]), new: (&str, &[Problem])) -> Vec<String
 
 fn describe_relation(relation: &Relation) -> String {
     let end = |end: &super::model::End| format!("{}.{}", end.table, end.columns.join(", "));
-    format!("Relation {} to {}", end(&relation.from), end(&relation.to))
+    tr!("Relation %{from} to %{to}", from = end(&relation.from), to = end(&relation.to))
 }
 
 #[cfg(test)]

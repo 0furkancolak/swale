@@ -31,7 +31,7 @@ pub fn check_download(installer: &Path, version: Version) -> io::Result<()> {
     let actual = printed_hash(&String::from_utf8_lossy(&succeeded(output)?));
     match (expected, actual) {
         (Some(expected), Some(actual)) if expected == actual => Ok(()),
-        _ => Err(io::Error::other("the download does not have the checksum of the release")),
+        _ => Err(io::Error::other(tr!("the download does not have the checksum of the release"))),
     }
 }
 

@@ -110,7 +110,7 @@ impl Connection {
             Ok(connection)
         })
         .await
-        .context("The server did not answer in time")?
+        .context(said!("The server did not answer in time"))?
     }
 
     /// The tasks end when the connection is dropped or breaks. They outlive a caller who stopped waiting, so half a
@@ -161,10 +161,10 @@ impl Connection {
             put_bytes(&mut body, state)?;
         }
         let answer = timeout(ANSWER_TIMEOUT, self.ask(opcode::QUERY, body));
-        let answer = answer.await.context("The server did not answer in time")??;
+        let answer = answer.await.context(said!("The server did not answer in time"))??;
         match answer.opcode {
             opcode::RESULT => read_result(&answer.body),
-            other => bail!("The server sent the unexpected message {other}"),
+            other => bail!(said!("The server sent the unexpected message %{other}", other)),
         }
     }
 
@@ -177,14 +177,14 @@ impl Connection {
         match answer.opcode {
             opcode::READY => return Ok(()),
             opcode::AUTHENTICATE => {}
-            other => bail!("The server sent the unexpected message {other}"),
+            other => bail!(said!("The server sent the unexpected message %{other}", other)),
         }
-        let (user, password) = login.context("The server asks for a user name and a password")?;
+        let (user, password) = login.context(said!("The server asks for a user name and a password"))?;
         let mut body = Vec::new();
         put_bytes(&mut body, format!("\0{user}\0{password}").as_bytes())?;
         match self.ask(opcode::AUTH_RESPONSE, body).await?.opcode {
             opcode::AUTH_SUCCESS => Ok(()),
-            _ => bail!("The server asks for a kind of login that Swale does not know"),
+            _ => bail!(said!("The server asks for a kind of login that Swale does not know")),
         }
     }
 
@@ -202,9 +202,9 @@ impl Connection {
         put_bytes(&mut message, &body)?;
         // Checked after joining the waiting callers, so a connection that breaks now still ends the wait.
         if self.is_closed() || self.requests.send(message).is_err() {
-            bail!("The connection is closed");
+            bail!(said!("The connection is closed"));
         }
-        let answer = answer.await.map_err(|_| anyhow!("The server closed the connection"))??;
+        let answer = answer.await.map_err(|_| anyhow!(said!("The server closed the connection")))??;
         if answer.opcode == opcode::ERROR {
             let mut body = Reader(&answer.body);
             let _code = body.i32()?;
@@ -269,13 +269,13 @@ fn without_warnings(flags: u8, body: Vec<u8>) -> Result<Vec<u8>> {
 }
 
 fn put_bytes(message: &mut Vec<u8>, bytes: &[u8]) -> Result<()> {
-    message.extend(i32::try_from(bytes.len()).context("This is too long to send")?.to_be_bytes());
+    message.extend(i32::try_from(bytes.len()).context(said!("This is too long to send"))?.to_be_bytes());
     message.extend(bytes);
     Ok(())
 }
 
 fn put_string(message: &mut Vec<u8>, text: &str) -> Result<()> {
-    message.extend(u16::try_from(text.len()).context("This is too long to send")?.to_be_bytes());
+    message.extend(u16::try_from(text.len()).context(said!("This is too long to send"))?.to_be_bytes());
     message.extend(text.as_bytes());
     Ok(())
 }
@@ -285,7 +285,8 @@ struct Reader<'a>(&'a [u8]);
 
 impl<'a> Reader<'a> {
     fn take(&mut self, count: usize) -> Result<&'a [u8]> {
-        let (taken, rest) = self.0.split_at_checked(count).context("The server's answer ends too early")?;
+        let (taken, rest) =
+            self.0.split_at_checked(count).context(said!("The server's answer ends too early"))?;
         self.0 = rest;
         Ok(taken)
     }
@@ -431,7 +432,7 @@ impl Kind {
                 let count = body.u16()?;
                 Self::Tuple((0..count).map(|_| Self::read(body)).collect::<Result<_>>()?)
             }
-            unknown => bail!("The server sent the unknown type {unknown}"),
+            unknown => bail!(said!("The server sent the unknown type %{unknown}", unknown)),
         })
     }
 

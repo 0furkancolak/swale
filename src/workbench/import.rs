@@ -98,12 +98,12 @@ fn projects_in(folder: &Path, files_of: impl Fn(&Path) -> Vec<PathBuf>) -> Vec<P
 }
 
 fn read_text(file: &Path) -> Result<String> {
-    fs::read_to_string(file).with_context(|| format!("Could not read {}", file.display()))
+    fs::read_to_string(file).with_context(|| said!("Could not read %{file}", file = file.display()))
 }
 
 fn read_json(file: &Path) -> Result<Value> {
     serde_json::from_str(&read_text(file)?)
-        .with_context(|| format!("Could not understand {}", file.display()))
+        .with_context(|| said!("Could not understand %{file}", file = file.display()))
 }
 
 /// The scheme of Swale for the name another tool uses, or nothing when Swale has no driver for it.
@@ -196,7 +196,7 @@ fn read_tableplus(content: &Value) -> Vec<Found> {
 /// The user names are in a second file beside the first, `dataSources.local.xml`.
 fn read_datagrip(content: &str, local_content: &str) -> Result<Vec<Found>> {
     let document =
-        roxmltree::Document::parse(content).context("The file of DataGrip could not be understood")?;
+        roxmltree::Document::parse(content).context(said!("The file of DataGrip could not be understood"))?;
     let local = roxmltree::Document::parse(local_content).ok();
     let sources = document.descendants().filter(|node| node.has_tag_name("data-source"));
     let found = sources.map(|source| {
@@ -275,7 +275,7 @@ fn json_of_pgadmin(file: &Path) -> Result<Value> {
             "group_name": text("group_name")?,
         }))
     })?;
-    Ok(Value::Array(servers.collect::<Result<_, _>>().context("The file could not be read")?))
+    Ok(Value::Array(servers.collect::<Result<_, _>>().context(said!("The file could not be read"))?))
 }
 
 fn read_pgadmin(content: &Value) -> Vec<Found> {
@@ -294,11 +294,14 @@ fn read_pgadmin(content: &Value) -> Vec<Found> {
 }
 
 fn json_from(command: &mut Command) -> Result<Value> {
-    let output = command.output().context("A program of macOS that reads this file is missing")?;
+    let output = command.output().context(said!("A program of macOS that reads this file is missing"))?;
     if !output.status.success() {
-        bail!("The file could not be read: {}", String::from_utf8_lossy(&output.stderr).trim());
+        bail!(said!(
+            "The file could not be read: %{stderr}",
+            stderr = String::from_utf8_lossy(&output.stderr).trim()
+        ));
     }
-    serde_json::from_slice(&output.stdout).context("The file could not be understood")
+    serde_json::from_slice(&output.stdout).context(said!("The file could not be understood"))
 }
 
 #[cfg(test)]

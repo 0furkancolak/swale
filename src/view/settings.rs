@@ -22,7 +22,8 @@ use super::{
 };
 use crate::{
     assistant::Model,
-    settings::{self, Density, Settings},
+    language,
+    settings::{self, Appearance, Density, Settings},
     update::choice::{self, Checks},
 };
 
@@ -40,14 +41,14 @@ impl Page {
     const ALL: [Self; 6] =
         [Self::General, Self::Appearance, Self::Editor, Self::Data, Self::Assistant, Self::Shortcuts];
 
-    fn label(self) -> &'static str {
+    fn label(self) -> String {
         match self {
-            Self::General => "General",
-            Self::Appearance => "Appearance",
-            Self::Editor => "Editor",
-            Self::Data => "Data",
-            Self::Assistant => "Assistant",
-            Self::Shortcuts => "Shortcuts",
+            Self::General => tr!("General"),
+            Self::Appearance => tr!("Appearance"),
+            Self::Editor => tr!("Editor"),
+            Self::Data => tr!("Data"),
+            Self::Assistant => tr!("Assistant"),
+            Self::Shortcuts => tr!("Shortcuts"),
         }
     }
 }
@@ -72,7 +73,7 @@ pub fn open_shortcuts(window: &mut Window, cx: &mut App) {
 
 fn open_page(page: Page, window: &mut Window, cx: &mut App) {
     let view = cx.new(|_| SettingsView { page, claude_reach: None });
-    window.open_dialog(cx, move |dialog, _, _| dialog.title("Settings").w(px(720.)).child(view.clone()));
+    window.open_dialog(cx, move |dialog, _, _| dialog.title(tr!("Settings")).w(px(720.)).child(view.clone()));
 }
 
 impl SettingsView {
@@ -101,34 +102,33 @@ impl Render for SettingsView {
         let page = v_flex().flex_1().min_w_0().h_full().overflow_y_scrollbar().id(self.page.label());
         let page = match self.page {
             Page::General => page
-                .child(row("Continue where I left off", session_switch(&settings), cx))
-                .child(row("Look for updates every day", update_switch(), cx))
-                .child(row("Updates", update_button(), cx)),
-            Page::Appearance => page.child(row("Font size", font_size_menu(&settings), cx)).child(row(
-                "Table rows",
-                density_menu(&settings),
-                cx,
-            )),
+                .child(row(tr!("Language"), language_menu(&settings), cx))
+                .child(row(tr!("Continue where I left off"), session_switch(&settings), cx))
+                .child(row(tr!("Look for updates every day"), update_switch(), cx))
+                .child(row(tr!("Updates"), update_button(), cx)),
+            Page::Appearance => page
+                .child(row(tr!("Colours"), appearance_menu(&settings), cx))
+                .child(row(tr!("Font size"), font_size_menu(&settings), cx))
+                .child(row(tr!("Table rows"), density_menu(&settings), cx)),
             Page::Editor => page
-                .child(row("Suggest names while typing", suggestions_switch(&settings), cx))
-                .child(row("Wrap long lines", wrap_switch(&settings), cx))
-                .child(row("Tab width", tab_menu(&settings), cx)),
-            Page::Data => {
-                page.child(row("Rows loaded at a time", page_menu(&settings), cx))
-                    .child(row("Stop a query after", time_menu(&settings), cx))
-                    .child(row("Keep a history of queries", history_switch(&settings), cx))
-                    .child(row("Space to undo changes", undo_menu(&settings), cx))
-                    .child(div().py_2().text_xs().text_color(cx.theme().muted_foreground).child(
-                        "Kept for 7 days, encrypted. Swale has to run for older records to be deleted.",
-                    ))
+                .child(row(tr!("Suggest names while typing"), suggestions_switch(&settings), cx))
+                .child(row(tr!("Wrap long lines"), wrap_switch(&settings), cx))
+                .child(row(tr!("Tab width"), tab_menu(&settings), cx)),
+            Page::Data => page
+                .child(row(tr!("Rows loaded at a time"), page_menu(&settings), cx))
+                .child(row(tr!("Stop a query after"), time_menu(&settings), cx))
+                .child(row(tr!("Keep a history of queries"), history_switch(&settings), cx))
+                .child(row(tr!("Space to undo changes"), undo_menu(&settings), cx))
+                .child(div().py_2().text_xs().text_color(cx.theme().muted_foreground).child(tr!(
+                    "Kept for 7 days, encrypted. Swale has to run for older records to be deleted."
+                ))),
+            Page::Assistant => {
+                page.child(self.claude_reach(cx)).child(row(tr!("Model"), model_menu(), cx)).child(
+                    div().py_3().text_sm().text_color(cx.theme().muted_foreground).child(tr!(
+                        "It sees table and column names, the query and its error. Beside a query it can ask you for rows."
+                    )),
+                )
             }
-            Page::Assistant => page.child(self.claude_reach(cx)).child(row("Model", model_menu(), cx)).child(
-                div()
-                    .py_3()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child("It sees table and column names, the query and its error. Beside a query it can ask you for rows."),
-            ),
             Page::Shortcuts => page.child(shortcuts(window, cx)),
         };
         h_flex()
@@ -140,7 +140,7 @@ impl Render for SettingsView {
     }
 }
 
-fn row(name: &'static str, field: impl IntoElement, cx: &App) -> impl IntoElement {
+fn row(name: String, field: impl IntoElement, cx: &App) -> impl IntoElement {
     h_flex()
         .h_11()
         .justify_between()
@@ -162,7 +162,7 @@ pub fn change(change: impl FnOnce(&mut Settings), window: &mut Window, cx: &mut 
     }
 }
 
-fn choice_menu<T: Copy + PartialEq + 'static>(
+fn choice_menu<T: Clone + PartialEq + 'static>(
     id: &'static str,
     choices: Vec<(T, String)>,
     chosen: T,
@@ -170,15 +170,32 @@ fn choice_menu<T: Copy + PartialEq + 'static>(
 ) -> impl IntoElement {
     let label = choices.iter().find(|(value, _)| *value == chosen).map(|(_, label)| label.clone());
     // A value written into the file by hand is not among the choices.
-    let label = label.unwrap_or_else(|| "Custom".into());
+    let label = label.unwrap_or_else(|| tr!("Custom"));
     Button::new(id).outline().small().label(label).dropdown_caret(true).dropdown_menu(move |menu, _, _| {
         choices.iter().fold(menu, |menu, (value, label)| {
-            let value = *value;
+            let value = value.clone();
             let item = PopupMenuItem::new(label.clone()).checked(value == chosen);
             menu.item(item.on_click(move |_, window, cx| {
+                let value = value.clone();
                 change(|settings| choose(settings, value), window, cx);
             }))
         })
+    })
+}
+
+fn language_menu(settings: &Settings) -> impl IntoElement + use<> {
+    let languages = language::all().into_iter().map(|(language, own_name)| (Some(language), own_name));
+    let system = (None, tr!("Same as the system"));
+    let choices = std::iter::once(system).chain(languages).collect();
+    choice_menu("language", choices, settings.language.clone(), |settings, language| {
+        settings.language = language;
+    })
+}
+
+fn appearance_menu(settings: &Settings) -> impl IntoElement + use<> {
+    let choices = Appearance::ALL.map(|appearance| (appearance, tr!(appearance.label()))).to_vec();
+    choice_menu("appearance", choices, settings.appearance, |settings, appearance| {
+        settings.appearance = appearance;
     })
 }
 
@@ -188,7 +205,7 @@ fn font_size_menu(settings: &Settings) -> impl IntoElement + use<> {
 }
 
 fn density_menu(settings: &Settings) -> impl IntoElement + use<> {
-    let choices = Density::ALL.map(|density| (density, density.label().to_owned())).to_vec();
+    let choices = Density::ALL.map(|density| (density, tr!(density.label()))).to_vec();
     choice_menu("density", choices, settings.density, |settings, density| settings.density = density)
 }
 
@@ -199,9 +216,9 @@ fn page_menu(settings: &Settings) -> impl IntoElement + use<> {
 
 fn time_menu(settings: &Settings) -> impl IntoElement + use<> {
     let label = |seconds: u64| match seconds {
-        0 => "Never".to_owned(),
-        1..60 => format!("{seconds} seconds"),
-        _ => format!("{} minutes", seconds / 60),
+        0 => tr!("Never"),
+        1..60 => tr!("%{seconds} seconds", seconds),
+        _ => tr!("%{seconds} minutes", seconds = seconds / 60),
     };
     let choices = Settings::TIME_LIMITS.map(|seconds| (seconds, label(seconds))).to_vec();
     choice_menu("time-limit", choices, settings.time_limit_seconds, |settings, seconds| {
@@ -217,7 +234,7 @@ fn undo_menu(settings: &Settings) -> impl IntoElement + use<> {
 }
 
 fn tab_menu(settings: &Settings) -> impl IntoElement + use<> {
-    let choices = Settings::TAB_WIDTHS.map(|width| (width, format!("{width} spaces"))).to_vec();
+    let choices = Settings::TAB_WIDTHS.map(|width| (width, tr!("%{width} spaces", width))).to_vec();
     choice_menu("tab-width", choices, settings.tab_width, |settings, width| settings.tab_width = width)
 }
 
@@ -247,7 +264,7 @@ fn update_switch() -> impl IntoElement {
 
 /// The answer appears in the window, so the settings make room for it.
 fn update_button() -> impl IntoElement {
-    Button::new("look-for-update").outline().small().label(LOOK_LABEL).on_click(|_, window, cx| {
+    Button::new("look-for-update").outline().small().label(tr!(LOOK_LABEL)).on_click(|_, window, cx| {
         window.close_dialog(cx);
         window.dispatch_action(Box::new(LookForUpdate), cx);
     })
@@ -285,10 +302,10 @@ fn shortcuts(window: &Window, cx: &App) -> impl IntoElement + use<> {
         let rows = group.shortcuts.iter().filter_map(|shortcut| {
             let action = (shortcut.action)();
             let key = Kbd::binding_for_action(&*action, group.context, window)?;
-            Some(h_flex().h_7().justify_between().text_sm().child(shortcut.name).child(key))
+            Some(h_flex().h_7().justify_between().text_sm().child(tr!(shortcut.name)).child(key))
         });
         v_flex()
-            .child(div().pb_1().text_xs().text_color(muted).child(group.title))
+            .child(div().pb_1().text_xs().text_color(muted).child(tr!(group.title)))
             .children(rows.collect::<Vec<_>>())
     });
     v_flex().gap_4().pr_3().children(groups.collect::<Vec<_>>())

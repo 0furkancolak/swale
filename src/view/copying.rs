@@ -127,7 +127,11 @@ fn with_whole_rows(
     editing::finish_cell(table, cx);
     let grid = table.delegate();
     if grid.source.is_none() && grid.rows.is_shortened {
-        return explain(table, "This answer is too large to keep whole. Ask for fewer rows or columns.", cx);
+        return explain(
+            table,
+            tr!("This answer is too large to keep whole. Ask for fewer rows or columns."),
+            cx,
+        );
     }
     let mut whole_rows = Vec::new();
     let mut missing = Vec::new();
@@ -164,11 +168,11 @@ fn with_whole_rows(
     let Some(read) = read_whole_values(grid, wanted, cx) else {
         return explain(
             table,
-            "A value is too long to copy it from here. An export has the whole value.",
+            tr!("A value is too long to copy it from here. An export has the whole value."),
             cx,
         );
     };
-    explain(table, "Reading the whole values", cx);
+    explain(table, tr!("Reading the whole values"), cx);
     let reading = cx.spawn_in(window, async move |table, cx| {
         let read = read.await;
         _ = table.update(cx, |table, cx| {
@@ -184,7 +188,9 @@ fn with_whole_rows(
                     }
                     go_on(table, whole_rows, cx);
                 }
-                Err(error) => explain(table, format!("Nothing was copied: {error:#}"), cx),
+                Err(error) => {
+                    explain(table, tr!("Nothing was copied: %{error}", error = format!("{error:#}")), cx)
+                }
             }
             cx.notify();
         });
@@ -228,14 +234,15 @@ pub fn paste(table: &mut Table, window: &mut Window, cx: &mut Context<Table>) {
     }
     let grid = table.delegate();
     if !matches!(grid.editing.access, Some(Access::Editable(_))) {
-        let reason = grid.editing.read_only_reason().unwrap_or("Rows cannot be added here.").to_owned();
+        let reason =
+            grid.editing.read_only_reason().map_or_else(|| tr!("Rows cannot be added here."), str::to_owned);
         return explain(table, reason, cx);
     }
     if !grid.editing.can_add_rows() {
-        return explain(table, "Rows cannot be added here.", cx);
+        return explain(table, tr!("Rows cannot be added here."), cx);
     }
     if rows.len() > MAX_PASTED_ROWS {
-        let reason = format!("{} rows are too many to paste. Import them from a file.", rows.len());
+        let reason = tr!("%{count} rows are too many to paste. Import them from a file.", count = rows.len());
         return explain(table, reason, cx);
     }
     let is_open = |column: usize| grid.editing.is_column_open(column);
@@ -256,10 +263,12 @@ fn block_values(
     let (rows, width) = (block.rows().count(), copied.first().map_or(0, Vec::len));
     let is_even = width > 0 && copied.iter().all(|row| row.len() == width);
     if !is_even || rows % copied.len() != 0 || columns.len() % width != 0 {
-        let copied = format!("{} rows and {width} columns", copied.len());
-        return Err(format!(
-            "The copied cells are {copied}, the selected ones {rows} and {}. Nothing was pasted.",
-            columns.len()
+        let copied = tr!("%{count} rows and %{width} columns", count = copied.len(), width);
+        return Err(tr!(
+            "The copied cells are %{copied}, the selected ones %{rows} and %{count}. Nothing was pasted.",
+            copied,
+            rows,
+            count = columns.len()
         ));
     }
     let value_at = |(place, (row, column)): (usize, (usize, usize))| {
@@ -290,7 +299,11 @@ fn new_rows(
         None => shown.to_vec(),
     };
     if let Some(row) = rows.iter().find(|row| row.len() > places.len()) {
-        return Err(format!("A pasted row has {} values for {} columns.", row.len(), places.len()));
+        return Err(tr!(
+            "A pasted row has %{values} values for %{columns} columns.",
+            values = row.len(),
+            columns = places.len()
+        ));
     }
     let rows = rows.into_iter().map(|row| {
         let fields = places.iter().copied().zip(row);

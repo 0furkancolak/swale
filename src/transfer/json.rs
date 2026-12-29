@@ -30,8 +30,8 @@ pub fn read_objects(
     match stopped {
         Some(outcome) => outcome,
         None => {
-            read.map_err(|error| anyhow!("This is not an array of JSON objects: {error}"))?;
-            deserializer.end().context("There is more text after the end of the array")
+            read.map_err(|error| anyhow!(said!("This is not an array of JSON objects: %{error}", error)))?;
+            deserializer.end().context(said!("There is more text after the end of the array"))
         }
     }
 }
@@ -39,7 +39,8 @@ pub fn read_objects(
 fn read_lines(input: impl Read, mut each: impl FnMut(u64, Object) -> Result<ControlFlow<()>>) -> Result<()> {
     let objects = serde_json::Deserializer::from_reader(input).into_iter::<Fields>();
     for (number, object) in (1..).zip(objects) {
-        let Fields(object) = object.map_err(|error| anyhow!("Object {number} is not valid: {error}"))?;
+        let Fields(object) = object
+            .map_err(|error| anyhow!(said!("Object %{number} is not valid: %{error}", number, error)))?;
         if each(number, object)?.is_break() {
             break;
         }
@@ -118,7 +119,7 @@ impl<'de> Visitor<'de> for FieldsVisitor {
         let mut fields = Object::new();
         while let Some(name) = map.next_key::<String>()? {
             if fields.iter().any(|(earlier, _)| *earlier == name) {
-                return Err(serde::de::Error::custom(format_args!("the field {name} is there twice")));
+                return Err(serde::de::Error::custom(tr!("the field %{name} is there twice", name)));
             }
             let value = map.next_value_seed(Text)?;
             fields.push((name, value));
@@ -151,7 +152,7 @@ pub fn arrange(object: Object, columns: &[String]) -> Result<Vec<Option<String>>
     let mut values = vec![None; columns.len()];
     for (name, value) in object {
         let Some(index) = columns.iter().position(|column| *column == name) else {
-            bail!("The field {name} was not in the first records, so it has no column");
+            bail!(said!("The field %{name} was not in the first records, so it has no column", name));
         };
         values[index] = value;
     }

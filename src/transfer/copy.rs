@@ -129,7 +129,10 @@ impl Source {
     /// For engines that only know pages.
     async fn read_pages(&self, server: &Server, rows: &mut Rows<'_>) -> Result<()> {
         let Self::Table { schema, name } = self else {
-            bail!("Only whole tables can be copied out of {}", server.engine().label());
+            bail!(said!(
+                "Only whole tables can be copied out of %{engine}",
+                engine = server.engine().label()
+            ));
         };
         let table = server.open_table(relation(server, schema, name).await?).await?;
         let selection = Selection { value_length: ValueLength::Whole, ..Selection::default() };
@@ -158,13 +161,13 @@ impl Rows<'_> {
         self.batch.push(Record { line: self.sent, values });
         if self.batch.is_full() {
             if self.progress.is_stopped() {
-                bail!("Stopped");
+                bail!(said!("Stopped"));
             }
             self.output
                 .send(Ok(std::mem::take(&mut self.batch)))
                 .await
                 .ok()
-                .context("Writing ended early")?;
+                .context(said!("Writing ended early"))?;
         }
         Ok(())
     }
@@ -193,7 +196,7 @@ async fn relation(server: &Server, schema: &str, name: &str) -> Result<Relation>
     let found = relations
         .into_iter()
         .find(|one| one.schema == schema && one.name == name && one.kind != RelationKind::Keys);
-    found.with_context(|| format!("{name} no longer exists"))
+    found.with_context(|| said!("%{name} no longer exists", name))
 }
 
 /// The columns of a new table for these. Between the same engines the types stay as they are.

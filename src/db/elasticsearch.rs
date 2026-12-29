@@ -51,7 +51,7 @@ struct Hit {
 impl Elasticsearch {
     /// With a user name the password is that user's, without one it is an API key.
     pub async fn connect(url: &str, password: Option<&str>) -> Result<Self> {
-        let url = Url::parse(url).context("This is not a valid connection URL")?;
+        let url = Url::parse(url).context(said!("This is not a valid connection URL"))?;
         let login = match Login::user_and_password(&url, password) {
             None => Login::Nobody,
             Some((user, api_key)) if user.is_empty() => {
@@ -83,7 +83,7 @@ impl Elasticsearch {
         let found = self.server.get(&["_resolve", "index", "*"], &[]).await?;
         let (Some(indices), Some(streams)) = (found["indices"].as_array(), found["data_streams"].as_array())
         else {
-            bail!("This is not an Elasticsearch or OpenSearch server");
+            bail!(said!("This is not an Elasticsearch or OpenSearch server"));
         };
         // A login may be allowed to read indices but not to see statistics.
         let options = [("format", "json"), ("h", "index,docs.count")];
@@ -131,8 +131,10 @@ impl Elasticsearch {
     pub async fn page(&self, table: &Table, selection: &Selection, position: &Position) -> Result<Page> {
         let cursor = match position {
             Position::Start => Cursor::default(),
-            Position::Cursor(cursor) => serde_json::from_str(cursor).context("This page no longer exists")?,
-            _ => bail!("Pages of an index start from a cursor"),
+            Position::Cursor(cursor) => {
+                serde_json::from_str(cursor).context(said!("This page no longer exists"))?
+            }
+            _ => bail!(said!("Pages of an index start from a cursor")),
         };
         let found = self.hits(&table.relation.name, &parse_filter(&selection.filter)?, &cursor).await?;
         let next = if found.has_more { next_cursor(cursor, &found.hits) } else { None };
@@ -193,7 +195,9 @@ impl Elasticsearch {
         let request = json!({"size": 1, "query": {"ids": {"values": key}}});
         let mut answer = self.server.post(&[&table.relation.name, "_search"], &[], &request).await?;
         match answer["hits"]["hits"][0]["_source"].take() {
-            Value::Null => bail!("This document no longer exists, or its index does not keep documents"),
+            Value::Null => {
+                bail!(said!("This document no longer exists, or its index does not keep documents"))
+            }
             source => Ok(Node::of_json(source)),
         }
     }
@@ -224,12 +228,12 @@ fn search_request(query: &Value, cursor: &Cursor, max_hits: usize) -> Value {
 
 fn read_hits(mut answer: Value) -> Result<Vec<Hit>> {
     let Value::Array(hits) = answer["hits"]["hits"].take() else {
-        bail!("The server did not list any documents")
+        bail!(said!("The server did not list any documents"))
     };
     let hits = hits.into_iter().map(|mut hit| {
         Ok(Hit {
-            id: hit["_id"].as_str().context("A document has no id")?.to_owned(),
-            sequence_number: hit["sort"][0].as_u64().context("A document has no sequence number")?,
+            id: hit["_id"].as_str().context(said!("A document has no id"))?.to_owned(),
+            sequence_number: hit["sort"][0].as_u64().context(said!("A document has no sequence number"))?,
             source: hit["_source"].take(),
         })
     });
@@ -293,7 +297,7 @@ fn parse_filter(filter: &str) -> Result<Value> {
         return Ok(json!({"query_string": {"query": filter}}));
     }
     let mut query: Map<String, Value> =
-        serde_json::from_str(filter).context("The filter is not valid JSON")?;
+        serde_json::from_str(filter).context(said!("The filter is not valid JSON"))?;
     // People copy whole search bodies.
     Ok(query.remove("query").unwrap_or(Value::Object(query)))
 }

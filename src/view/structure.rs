@@ -127,7 +127,7 @@ impl Render for StructureView {
             .ghost()
             .small()
             .icon(IconName::RefreshCw)
-            .tooltip_with_action("Reload", &ReloadPage, None)
+            .tooltip_with_action(tr!("Reload"), &ReloadPage, None)
             .loading(matches!(self.state, State::Reading { .. }))
             .on_click(cx.listener(|view, _, _, cx| view.read_again(cx)));
         // The tab names a table already.
@@ -149,7 +149,7 @@ impl Render for StructureView {
             }
             State::Failed(error) => {
                 let retry = cx.listener(|view, _: &ClickEvent, _, cx| view.read_again(cx));
-                message(format!("{} could not be read", self.subject.name()), error.clone(), cx)
+                message(tr!("%{subject} could not be read", subject = self.subject.name()), error.clone(), cx)
                     .child(retry_button(retry))
                     .into_any_element()
             }
@@ -164,23 +164,23 @@ fn render_structure(structure: &Structure, columns_are_called: Words, cx: &App) 
     let columns = structure.columns.iter().map(|column| render_column(column, cx)).collect();
     let indexes = structure.indexes.iter().map(|index| render_index(index, cx)).collect();
     let definitions = |list: &[Definition]| list.iter().map(|one| render_definition(one, cx)).collect();
-    let columns_title = if columns_are_called.one == "field" { "Fields" } else { "Columns" };
+    let columns_title = if columns_are_called.one == "field" { tr!("Fields") } else { tr!("Columns") };
     let partitions = structure.partitions.iter().map(|partition| render_partition(partition, cx)).collect();
     let sections = v_flex()
         .children(render_facts(&structure.facts, cx))
         .children(section(columns_title, columns, cx))
-        .children(section("Indexes", indexes, cx))
-        .children(section("Partitions", partitions, cx))
-        .children(section("Constraints", definitions(&structure.constraints), cx))
-        .children(section("Foreign keys", definitions(&structure.references), cx))
-        .children(section("Referenced by", definitions(&structure.referenced_by), cx))
-        .children(section("Triggers", definitions(&structure.triggers), cx))
+        .children(section(tr!("Indexes"), indexes, cx))
+        .children(section(tr!("Partitions"), partitions, cx))
+        .children(section(tr!("Constraints"), definitions(&structure.constraints), cx))
+        .children(section(tr!("Foreign keys"), definitions(&structure.references), cx))
+        .children(section(tr!("Referenced by"), definitions(&structure.referenced_by), cx))
+        .children(section(tr!("Triggers"), definitions(&structure.triggers), cx))
         .children((!structure.statement.is_empty()).then(|| render_statement(&structure.statement, cx)));
     div().size_full().overflow_y_scrollbar().child(sections)
 }
 
 /// None without any lines.
-fn section(title: &'static str, lines: Vec<Div>, cx: &App) -> Option<Div> {
+fn section(title: String, lines: Vec<Div>, cx: &App) -> Option<Div> {
     if lines.is_empty() {
         return None;
     }
@@ -189,7 +189,7 @@ fn section(title: &'static str, lines: Vec<Div>, cx: &App) -> Option<Div> {
     Some(v_flex().child(heading).children(lines).pb_2())
 }
 
-fn heading(title: &'static str, cx: &App) -> Div {
+fn heading(title: String, cx: &App) -> Div {
     h_flex()
         .h_8()
         .px_3()
@@ -219,7 +219,7 @@ fn render_column(column: &ColumnDetails, cx: &App) -> Div {
         .w_4()
         .pt(px(2.))
         .when(column.is_in_key, |this| this.child(Icon::new(IconName::Key).xsmall().text_color(muted)));
-    let required = if column.is_nullable { "" } else { "not null" };
+    let required = if column.is_nullable { String::new() } else { tr!("not null") };
     line(cx)
         .child(key)
         .child(div().w(px(200.)).flex_shrink_0().child(column.name.clone()))
@@ -241,7 +241,13 @@ fn render_facts(facts: &[Fact], cx: &App) -> Option<Div> {
             Quantity::Bytes(bytes) => format_bytes(*bytes),
         };
         line(cx)
-            .child(div().w(px(228.)).flex_shrink_0().text_color(cx.theme().muted_foreground).child(fact.name))
+            .child(
+                div()
+                    .w(px(228.))
+                    .flex_shrink_0()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(fact.name.clone()),
+            )
             .child(div().flex_1().min_w_0().child(value))
     });
     Some(v_flex().pt_2().children(lines).pb_2())
@@ -254,16 +260,16 @@ fn render_partition(partition: &Partition, cx: &App) -> Div {
     line(cx)
         .child(div().w(px(228.)).flex_shrink_0().child(partition.name.clone()))
         .child(number(counted(partition.rows, Words::ROWS)))
-        .child(number(counted(partition.parts, Words { one: "part", many: "parts" })))
+        .child(number(counted(partition.parts, Words { one: phrase!("part"), many: phrase!("parts") })))
         .child(number(format_bytes(partition.bytes)))
 }
 
 fn render_index(index: &IndexDetails, cx: &App) -> Div {
     let muted = cx.theme().muted_foreground;
     let uses = match index.uses {
-        Some(0) => "never used".to_owned(),
-        Some(1) => "used once".to_owned(),
-        Some(uses) => format!("used {uses} times"),
+        Some(0) => tr!("never used"),
+        Some(1) => tr!("used once"),
+        Some(uses) => tr!("used %{uses} times", uses),
         None => String::new(),
     };
     let size = index.bytes.map(format_bytes).unwrap_or_default();
@@ -288,7 +294,7 @@ fn render_statement(statement: &str, cx: &App) -> Div {
         .ghost()
         .small()
         .icon(IconName::Copy)
-        .tooltip("Copy DDL")
+        .tooltip(tr!("Copy DDL"))
         .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copied.clone())));
     let text = div()
         .px_3()
@@ -296,5 +302,5 @@ fn render_statement(statement: &str, cx: &App) -> Div {
         .text_xs()
         .font_family(cx.theme().mono_font_family.clone())
         .child(sql(statement, cx));
-    v_flex().child(heading("DDL", cx).justify_between().pr_2().child(copy)).child(text)
+    v_flex().child(heading("DDL".to_owned(), cx).justify_between().pr_2().child(copy)).child(text)
 }

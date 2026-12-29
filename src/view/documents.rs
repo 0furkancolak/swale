@@ -78,7 +78,7 @@ impl Line {
                 spoken
             }
             Self::Note { text, .. } => text.to_string(),
-            Self::Waiting => "Reading".to_owned(),
+            Self::Waiting => tr!("Reading"),
         }
     }
 }
@@ -239,7 +239,7 @@ impl Documents {
     fn start_reading(&self, line: SharedString, row: usize, cx: &mut Context<Self>) -> Reading {
         let grid = self.grid.read(cx).delegate();
         let Some(source) = grid.source.clone() else {
-            return Reading::Failed("There is no connection".into());
+            return Reading::Failed(tr!("There is no connection"));
         };
         let key = match row_key(&source.table, &grid.rows.row(row)) {
             Ok(key) => key,
@@ -276,7 +276,7 @@ impl Documents {
             })
             .collect();
         if grid.has_next_page() {
-            items.push(TreeItem::new(MORE, "Load more"));
+            items.push(TreeItem::new(MORE, tr!("Load more")));
         }
         self.lines = Rc::new(outline.lines);
         outline::set_items(&self.tree, items, self.selected.as_ref(), cx);
@@ -376,7 +376,7 @@ fn open_field(grid: &Entity<Table>, field: &Field, window: &mut Window, cx: &mut
             editing::open_from_form(table, field.row, column, window, cx);
         }),
         None => {
-            let title = format!("{}, read only", field.path);
+            let title = tr!("%{path}, read only", path = field.path);
             value_editor::show(title.into(), field.text.to_string(), value_editor::Shown::Whole, window, cx);
         }
     }
@@ -397,7 +397,7 @@ fn fill_document_menu(
     let has_choice = vectors.len() > 1;
     let mut menu = menu;
     for (vector, name) in &vectors {
-        let label = if has_choice { format!("Find similar by {name}") } else { "Find similar".to_owned() };
+        let label = if has_choice { tr!("Find similar by %{name}", name) } else { tr!("Find similar") };
         let (view, vector) = (view.clone(), *vector);
         menu = menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
             _ = view.update(cx, |view, cx| view.show_similar(row, vector, window, cx));
@@ -408,7 +408,7 @@ fn fill_document_menu(
 }
 
 fn fill_field_menu(menu: PopupMenu, grid: &Entity<Table>, field: &Field, cx: &App) -> PopupMenu {
-    let label = if field.column.is_some() { "Edit value" } else { "Show value" };
+    let label = if field.column.is_some() { tr!("Edit value") } else { tr!("Show value") };
     let menu = if field.is_branch && field.column.is_none() {
         menu
     } else {
@@ -423,7 +423,8 @@ fn fill_field_menu(menu: PopupMenu, grid: &Entity<Table>, field: &Field, cx: &Ap
     };
     let menu = match filter {
         Some(filter) => {
-            let label = format!("Show only {} with this value", grid.read(cx).delegate().words().many);
+            let label =
+                tr!("Show only %{many} with this value", many = tr!(grid.read(cx).delegate().words().many));
             let grid = grid.clone();
             menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
                 grid.update(cx, |_, cx| cx.emit(filter.clone()));
@@ -431,13 +432,13 @@ fn fill_field_menu(menu: PopupMenu, grid: &Entity<Table>, field: &Field, cx: &Ap
         }
         None => menu,
     };
-    let copy = |label: &'static str, text: SharedString| {
+    let copy = |label: String, text: SharedString| {
         PopupMenuItem::new(label).on_click(move |_, _, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
         })
     };
-    let menu = menu.separator().item(copy("Copy path", field.path.clone()));
-    if field.is_branch { menu } else { menu.item(copy("Copy value", field.text.clone())) }
+    let menu = menu.separator().item(copy(tr!("Copy path"), field.path.clone()));
+    if field.is_branch { menu } else { menu.item(copy(tr!("Copy value"), field.text.clone())) }
 }
 
 /// On the line of a vector.
@@ -452,7 +453,7 @@ fn render_similar_button(
     let columns = &grid.read(cx).delegate().columns;
     let vector = columns.iter().position(|column| is_vector(column) && column.name == field.path.as_ref())?;
     let (view, row) = (view.clone(), field.row);
-    let button = Button::new(("find-similar", index)).ghost().xsmall().label("Find similar");
+    let button = Button::new(("find-similar", index)).ghost().xsmall().label(tr!("Find similar"));
     Some(button.on_click(move |_, window, cx| {
         _ = view.update(cx, |view, cx| view.show_similar(row, vector, window, cx));
     }))
@@ -546,7 +547,7 @@ struct Place<'a> {
 impl Outline<'_> {
     fn fields_of(&mut self, line: &SharedString, row: usize, reading: &Reading) -> Vec<TreeItem> {
         match reading {
-            Reading::Waiting { .. } => vec![self.single(line, "Reading", Line::Waiting)],
+            Reading::Waiting { .. } => vec![self.single(line, &tr!("Reading"), Line::Waiting)],
             Reading::Failed(error) => vec![self.note(line, error.clone(), true)],
             Reading::Read(document) => self.children(document, &Place { line, row, path: "", column: None }),
         }
@@ -568,7 +569,7 @@ impl Outline<'_> {
             }
         }
         if let Some(left_out) = node.len().checked_sub(MAX_CHILDREN).filter(|count| *count > 0) {
-            items.push(self.note(place.line, format!("{left_out} more are not shown here"), false));
+            items.push(self.note(place.line, tr!("%{left_out} more are not shown here", left_out), false));
         }
         items
     }

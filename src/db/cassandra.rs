@@ -28,9 +28,9 @@ pub struct Cassandra {
 
 impl Cassandra {
     pub async fn connect(url: &str, password: Option<&str>) -> Result<Self> {
-        let url = Url::parse(url).context("This is not a valid connection URL")?;
+        let url = Url::parse(url).context(said!("This is not a valid connection URL"))?;
         let address = Address {
-            host: url.host_str().context("The URL has no host")?.trim_matches(['[', ']']),
+            host: url.host_str().context(said!("The URL has no host"))?.trim_matches(['[', ']']),
             port: url.port().unwrap_or(Engine::Cassandra.default_port()),
             uses_tls: url.query_pairs().any(|(name, value)| name == "secure" && value == "true"),
         };
@@ -98,7 +98,11 @@ impl Cassandra {
             columns.push((place, name, data_type));
         }
         if columns.is_empty() {
-            bail!("{}.{} no longer exists", relation.schema, relation.name);
+            bail!(said!(
+                "%{schema}.%{relation} no longer exists",
+                schema = relation.schema,
+                relation = relation.name
+            ));
         }
         columns.sort();
         let key = columns.iter().filter(|(place, ..)| *place != Place::Value);
@@ -117,8 +121,8 @@ impl Cassandra {
     pub async fn page(&self, table: &Table, selection: &Selection, position: &Position) -> Result<Page> {
         let paging_state = match position {
             Position::Start => None,
-            Position::Cursor(state) => Some(from_hex(state).context("This page no longer exists")?),
-            _ => bail!("Pages of a table start from a cursor"),
+            Position::Cursor(state) => Some(from_hex(state).context(said!("This page no longer exists"))?),
+            _ => bail!(said!("Pages of a table start from a cursor")),
         };
         let statement = page_statement(table, selection);
         let mut max_rows = page_rows();
@@ -199,7 +203,7 @@ impl Cassandra {
     ) -> Result<Rows> {
         tokio::select! {
             answer = self.connection.query_with(consistency, statement, page_rows, paging_state) => answer,
-            () = self.cancelled.notified() => bail!("Cancelled"),
+            () = self.cancelled.notified() => bail!(said!("Cancelled")),
         }
     }
 
@@ -250,7 +254,7 @@ fn quote_text(text: &str) -> String {
 fn texts<const COUNT: usize>(row: Row) -> Result<[String; COUNT]> {
     let texts: Option<Vec<String>> = row.into_iter().collect();
     let texts = texts.and_then(|texts| texts.try_into().ok());
-    texts.context("The server left out a value it always sends")
+    texts.context(said!("The server left out a value it always sends"))
 }
 
 fn from_hex(digits: &str) -> Option<Vec<u8>> {

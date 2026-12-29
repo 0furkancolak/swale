@@ -112,17 +112,17 @@ impl LocalDatabases {
         let saved = found.saved_in(&self.saved).cloned();
         let is_logging_in = self.logging_in.as_ref().is_some_and(|attempt| attempt.port == found.port);
         let note = match &saved {
-            _ if is_logging_in => Some("Logging in"),
-            Some(_) => Some("Saved"),
-            None => found.is_tunnel.then_some("Through a tunnel"),
+            _ if is_logging_in => Some(tr!("Logging in")),
+            Some(_) => Some(tr!("Saved")),
+            None => found.is_tunnel.then_some(tr!("Through a tunnel")),
         };
         let name = saved.as_ref().map_or(&found.name, |connection| &connection.name).clone();
         let action = match &saved {
-            _ if is_logging_in => "Logging in to",
-            None if found.is_tunnel => "Fill in",
-            _ => "Open",
+            _ if is_logging_in => tr!("Logging in to %{name}", name),
+            None if found.is_tunnel => tr!("Fill in %{name}", name),
+            _ => tr!("Open %{connection}", connection = name),
         };
-        let label = format!("{action} {name}, {}, {}", found.product_label(), found.address());
+        let label = format!("{action}, {}, {}", found.product_label(), found.address());
         let chosen = found.clone();
         let small = |text: String| div().flex_none().text_xs().text_color(muted).child(text);
         let content = h_flex()
@@ -161,11 +161,16 @@ impl Render for LocalDatabases {
             .ghost()
             .xsmall()
             .icon(IconName::RefreshCw)
-            .tooltip("Look again")
+            .tooltip(tr!("Look again"))
             .on_click(cx.listener(|list, _, _, cx| list.look(cx)));
         let heading = h_flex()
             .justify_between()
-            .child(div().text_sm().font_medium().child(format!("Running on {THIS_COMPUTER}")))
+            .child(
+                div()
+                    .text_sm()
+                    .font_medium()
+                    .child(tr!("Running on %{computer}", computer = tr!(THIS_COMPUTER))),
+            )
             .child(again);
         let mut rows = v_flex()
             .id("local-databases")

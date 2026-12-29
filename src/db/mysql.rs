@@ -178,7 +178,11 @@ impl MySql {
             .await?;
         let columns = columns.iter().map(read_column).collect::<Result<Vec<_>>>()?;
         if columns.is_empty() {
-            bail!("{}.{} no longer exists or has no columns", relation.schema, relation.name);
+            bail!(said!(
+                "%{schema}.%{relation} no longer exists or has no columns",
+                schema = relation.schema,
+                relation = relation.name
+            ));
         }
         let key = self
             .rows(&format!(
@@ -208,7 +212,7 @@ impl MySql {
 
     pub async fn run(&self, statement: &str, max_rows: usize) -> Result<QueryResult> {
         if script::lifts_protection(statement, Engine::MySql) {
-            bail!("This would switch off the protection against changes");
+            bail!(said!("This would switch off the protection against changes"));
         }
         let mut connection = self.connection.lock().await;
         // An earlier statement can have changed it.
@@ -273,7 +277,9 @@ impl MySql {
         connection.query_drop("DO 0").await.map_err(describe)?;
         let status = connection.last_ok_packet().map(|answer| answer.status_flags());
         if status.is_some_and(|status| status.contains(StatusFlags::SERVER_STATUS_IN_TRANS)) {
-            bail!("Nothing was changed, because the transaction was not finished. Add COMMIT at the end");
+            bail!(said!(
+                "Nothing was changed, because the transaction was not finished. Add COMMIT at the end"
+            ));
         }
         _ = connection.disconnect().await;
         Ok(changed)
@@ -295,20 +301,20 @@ impl MySql {
 
     pub async fn access(&self, table: &Table) -> Result<Access> {
         if table.relation.kind != RelationKind::Table {
-            let reason = "This is a view. Its rows are changed where they are stored.";
-            return Ok(Access::ReadOnly(reason.into()));
+            let reason = tr!("This is a view. Its rows are changed where they are stored.");
+            return Ok(Access::ReadOnly(reason));
         }
         if table.key.is_empty() {
-            return Ok(Access::ReadOnly(
-                "This table has no primary key, so nothing names a single row. Add one to edit it.".into(),
-            ));
+            return Ok(Access::ReadOnly(tr!(
+                "This table has no primary key, so nothing names a single row. Add one to edit it."
+            )));
         }
         if let Some(column) =
             table.key.iter().find(|column| ["float", "double"].contains(&type_name(&column.data_type)))
         {
-            return Ok(Access::ReadOnly(format!(
-                "Its key {} is a floating point number, which does not name a row exactly.",
-                column.name
+            return Ok(Access::ReadOnly(tr!(
+                "Its key %{column} is a floating point number, which does not name a row exactly.",
+                column = column.name
             )));
         }
         let schema = quote_literal(&table.relation.schema);
@@ -320,11 +326,11 @@ impl MySql {
                  WHERE t.TABLE_SCHEMA = {schema} AND t.TABLE_NAME = {name}"
             ))
             .await?;
-        let storage = storage.first().context("This table no longer exists")?;
+        let storage = storage.first().context(said!("This table no longer exists"))?;
         if storage.get(1).and_then(Option::as_deref) != Some("YES") {
-            return Ok(Access::ReadOnly(format!(
-                "Its storage engine {} has no transactions, so changes that fail halfway could not be undone.",
-                storage[0].as_deref().unwrap_or("of this table")
+            return Ok(Access::ReadOnly(tr!(
+                "Its storage engine %{storage} has no transactions, so changes that fail halfway could not be undone.",
+                storage = storage[0].as_deref().unwrap_or("?")
             )));
         }
         let rows = self
@@ -335,7 +341,10 @@ impl MySql {
             .await?;
         let rules = table.columns.iter().map(|column| {
             let row = rows.iter().find(|row| row[0].as_ref() == Some(&column.name));
-            read_rules(column, row.with_context(|| format!("The column {} no longer exists", column.name))?)
+            read_rules(
+                column,
+                row.with_context(|| said!("The column %{column} no longer exists", column = column.name))?,
+            )
         });
         Ok(Access::Editable(EditRules { columns: rules.collect::<Result<_>>()?, can_add_rows: true }))
     }
@@ -501,13 +510,13 @@ impl Dialect for MySqlSql {
             Exact::Number | Exact::Float | Exact::Moment
                 if value.is_empty() || !value.chars().all(is_number) =>
             {
-                bail!("A number in the record is damaged")
+                bail!(said!("A number in the record is damaged"))
             }
             Exact::Number | Exact::Float => value.to_owned(),
             // No other moment gives zero, and this one has no other name.
             Exact::Moment if value.trim_matches(['0', '.']).is_empty() => "'0000-00-00 00:00:00'".into(),
             Exact::Moment => format!("FROM_UNIXTIME({value})"),
-            Exact::Bytes => byte_literal(value).context("Bytes in the record are damaged")?,
+            Exact::Bytes => byte_literal(value).context(said!("Bytes in the record are damaged"))?,
             _ => quote_literal(value),
         })
     }
@@ -519,13 +528,18 @@ impl Dialect for MySqlSql {
     fn literal(&self, column: &Column, value: &str) -> Result<String> {
         if type_name(&column.data_type) == "bit" {
             // Text would be stored as the bits of its letters.
-            let number: u64 =
-                value.trim().parse().with_context(|| format!("{} takes a number", column.name))?;
+            let number: u64 = value
+                .trim()
+                .parse()
+                .with_context(|| said!("%{column} takes a number", column = column.name))?;
             return Ok(number.to_string());
         }
         if holds_bytes(&column.data_type) {
             return byte_literal(value).with_context(|| {
-                format!("Write bytes for {} as 0x followed by pairs of hexadecimal digits", column.name)
+                tr!(
+                    "Write bytes for %{column} as 0x followed by pairs of hexadecimal digits",
+                    column = column.name
+                )
             });
         }
         Ok(quote_literal(value))
@@ -533,13 +547,14 @@ impl Dialect for MySqlSql {
 
     fn key_literal(&self, column: &KeyColumn, value: &str) -> Result<String> {
         if holds_bytes(&column.data_type) {
-            return byte_literal(value).with_context(|| format!("{} is not a key in bytes", column.name));
+            return byte_literal(value)
+                .with_context(|| said!("%{column} is not a key in bytes", column = column.name));
         }
         if is_numeric(&column.data_type) {
             let value = value.trim();
             let is_number = |character: char| character.is_ascii_digit() || "+-.eE".contains(character);
             if value.is_empty() || !value.chars().all(is_number) {
-                bail!("{} takes a number", column.name);
+                bail!(said!("%{column} takes a number", column = column.name));
             }
             // A quoted number would be compared as a float, which mixes up large ones.
             return Ok(value.to_owned());
@@ -669,15 +684,15 @@ fn read_rules(column: &Column, row: &Row) -> Result<ColumnRules> {
     let extra = text(row, 3)?.to_uppercase();
     let is_generated = extra.contains("VIRTUAL") || extra.contains("STORED") || extra.contains("PERSISTENT");
     let locked = if is_generated {
-        Some("The server calculates this column.")
+        Some(tr!("The server calculates this column."))
     } else if UNREADABLE_TYPES.contains(&type_name(&column.data_type)) {
-        Some("This type has no text to edit. Use the query screen.")
+        Some(tr!("This type has no text to edit. Use the query screen."))
     } else {
         None
     };
     Ok(ColumnRules {
         choices: enum_values(&column.data_type),
-        locked: locked.map(str::to_owned),
+        locked,
         accepts_null: text(row, 1)? == "YES",
         has_default: row[2].is_some() || !extra.is_empty(),
         is_preview: false,
@@ -685,7 +700,7 @@ fn read_rules(column: &Column, row: &Row) -> Result<ColumnRules> {
 }
 
 fn connection_options(url: &str, password: Option<&str>) -> Result<(Opts, TlsMode)> {
-    let mut url = Url::parse(url).context("This is not a valid connection URL")?;
+    let mut url = Url::parse(url).context(said!("This is not a valid connection URL"))?;
     let mut tls = TlsMode::Preferred;
     let mut other_options: Vec<(String, String)> = Vec::new();
     let mut files = SslOpts::default();
@@ -708,7 +723,7 @@ fn connection_options(url: &str, password: Option<&str>) -> Result<(Opts, TlsMod
     }
     // The client only knows this name.
     if url.set_scheme("mysql").is_err() {
-        bail!("This is not a valid connection URL");
+        bail!(said!("This is not a valid connection URL"));
     }
     let from_url = Opts::from_url(url.as_str()).map_err(|error| anyhow!("{error}"))?;
 
@@ -735,7 +750,7 @@ fn tls_mode(value: &str) -> Result<TlsMode> {
         "disabled" => TlsMode::Off,
         "preferred" => TlsMode::Preferred,
         "required" | "verify_ca" | "verify_identity" => TlsMode::Verified,
-        _ => bail!("Swale does not know ssl-mode={value}"),
+        _ => bail!(said!("Swale does not know the option %{option}", option = format!("ssl-mode={value}"))),
     })
 }
 
@@ -743,7 +758,8 @@ async fn open(options: &Opts) -> mysql_async::Result<Conn> {
     match tokio::time::timeout(CONNECT_TIMEOUT, Conn::new(options.clone())).await {
         Ok(opened) => opened,
         Err(_) => {
-            Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "The server did not answer in time").into())
+            Err(std::io::Error::new(std::io::ErrorKind::TimedOut, tr!("The server did not answer in time"))
+                .into())
         }
     }
 }
@@ -961,7 +977,7 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 fn text(row: &Row, index: usize) -> Result<String> {
-    row.get(index).cloned().flatten().context("The server left out a value it always sends")
+    row.get(index).cloned().flatten().context(said!("The server left out a value it always sends"))
 }
 
 #[cfg(test)]

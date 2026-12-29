@@ -5,7 +5,10 @@ mod postgres;
 
 use anyhow::Result;
 
-use crate::db::{Engine, Server};
+use crate::{
+    db::{Engine, Server},
+    language::translate,
+};
 
 /// More of the same problem is a count, not a longer list.
 const MAX_FINDINGS: usize = 50;
@@ -35,6 +38,47 @@ pub struct Finding {
     pub place: String,
     pub detail: String,
     pub fix: Option<String>,
+}
+
+/// What the checks write, with names for what the server fills in. The first that fits counts.
+const SEEN: &[&str] = &[
+    phrase!("Session %{session}"),
+    phrase!("Waiting for session %{session}: %{query}"),
+    phrase!("%{state}, open for %{minutes} minutes: %{query}"),
+    phrase!("Open for %{minutes} minutes"),
+    phrase!("%{count} million of 2,147 million used"),
+    phrase!("%{percent}% of its numbers are used"),
+    phrase!("%{scans} full reads of about %{rows} rows, %{by_index} by index"),
+    phrase!("%{deleted} deleted, %{live} live"),
+    phrase!("About %{count} rows"),
+    phrase!("Row count unknown"),
+    phrase!("Same as %{index}, %{size}"),
+    phrase!("Covered by %{index}"),
+    phrase!("Unused since the server started"),
+    phrase!("Uses %{what}"),
+    phrase!("On %{table}"),
+    phrase!("%{key}, on %{columns}"),
+];
+
+/// A place or a detail in the language of the window. The server writes them in English, and so Claude gets them.
+pub fn shown(seen: &str) -> String {
+    let fitting = SEEN.iter().find_map(|english| Some((english, values_in(seen, english)?)));
+    fitting.map_or_else(|| seen.to_owned(), |(english, values)| translate(english, &values))
+}
+
+/// What stands for each name in `english`, or None when the text is another one.
+fn values_in(text: &str, english: &'static str) -> Option<Vec<(&'static str, String)>> {
+    let (mut text, mut english) = (text, english);
+    let mut values = Vec::new();
+    while let Some((before, after)) = english.split_once("%{") {
+        text = text.strip_prefix(before)?;
+        let (name, after) = after.split_once('}')?;
+        let next = after.split("%{").next().unwrap_or_default();
+        let end = if next.is_empty() { text.len() } else { text.find(next)? };
+        values.push((name, text[..end].to_owned()));
+        (text, english) = (&text[end..], after);
+    }
+    (text == english).then_some(values)
 }
 
 #[derive(Debug)]
@@ -99,4 +143,22 @@ pub fn problems(results: &[CheckResult]) -> Vec<&CheckResult> {
     let mut problems: Vec<&CheckResult> = results.iter().filter(found).collect();
     problems.sort_by_key(|problem| problem.check.severity);
     problems
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_the_server_filled_in_is_found_again() {
+        let seen = "Waiting for session 12, 13: select 'a: b'";
+        let expected = vec![("session", "12, 13".to_owned()), ("query", "select 'a: b'".to_owned())];
+        assert_eq!(values_in(seen, SEEN[1]), Some(expected));
+        let percent = values_in("81% of its numbers are used", "%{percent}% of its numbers are used");
+        assert_eq!(percent, Some(vec![("percent", "81".to_owned())]));
+        // Without a language of its own every text comes back as it was.
+        for text in [seen, "81% of its numbers are used", "Row count unknown", "public.orders"] {
+            assert_eq!(shown(text), text);
+        }
+    }
 }

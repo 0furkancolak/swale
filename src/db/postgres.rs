@@ -144,7 +144,7 @@ impl Postgres {
             return Ok(pooler::DATABASE.into());
         }
         let rows = self.rows("SELECT current_database()").await?;
-        text(rows.first().context("The server did not name the database")?, 0)
+        text(rows.first().context(said!("The server did not name the database"))?, 0)
     }
 
     pub async fn databases(&self) -> Result<Vec<String>> {
@@ -215,7 +215,11 @@ impl Postgres {
             .await?;
         let columns = columns.iter().map(read_column).collect::<Result<Vec<_>>>()?;
         if columns.is_empty() {
-            bail!("{}.{} no longer exists or has no columns", relation.schema, relation.name);
+            bail!(said!(
+                "%{schema}.%{relation} no longer exists or has no columns",
+                schema = relation.schema,
+                relation = relation.name
+            ));
         }
         let key = self
             .rows(&format!(
@@ -243,7 +247,7 @@ impl Postgres {
     /// runs statements without a limit on large tables.
     pub async fn run(&self, statement: &str, max_rows: usize) -> Result<QueryResult> {
         if script::lifts_protection(statement, Engine::Postgres) {
-            bail!("This would switch off the protection against changes");
+            bail!(said!("This would switch off the protection against changes"));
         }
         let messages = if self.is_pooler_console {
             self.client.simple_query(statement).await.map_err(describe)?
@@ -262,7 +266,7 @@ impl Postgres {
         max_rows: usize,
     ) -> Result<Changed> {
         if self.is_pooler_console {
-            bail!("Swale only reads what PgBouncer says about itself");
+            bail!(said!("Swale only reads what PgBouncer says about itself"));
         }
         let client = open(&self.config, &self.tls).await.map_err(describe)?;
         if expected_rows.is_some() {
@@ -283,7 +287,9 @@ impl Postgres {
         // Only inside an open transaction does the clock of `now()` stand still.
         let is_open = rows(&client, "SELECT now() <> statement_timestamp()").await?;
         if is_open.first().is_some_and(|row| row.get(0) == Some("t")) {
-            bail!("Nothing was changed, because the transaction was not finished. Add COMMIT at the end");
+            bail!(said!(
+                "Nothing was changed, because the transaction was not finished. Add COMMIT at the end"
+            ));
         }
         Ok(answer)
     }
@@ -303,24 +309,25 @@ impl Postgres {
     pub async fn access(&self, table: &Table) -> Result<Access> {
         let kind = match table.relation.kind {
             RelationKind::Table => None,
-            RelationKind::ForeignTable => Some("a table of another server"),
-            _ => Some("a view"),
+            RelationKind::ForeignTable => Some(tr!("a table of another server")),
+            _ => Some(tr!("a view")),
         };
         if let Some(kind) = kind {
-            return Ok(Access::ReadOnly(format!(
-                "This is {kind}. Its rows are changed where they are stored."
+            return Ok(Access::ReadOnly(tr!(
+                "This is %{kind}. Its rows are changed where they are stored.",
+                kind
             )));
         }
         if table.key.is_empty() {
-            return Ok(Access::ReadOnly(
-                "This table has no primary key, so nothing names a single row. Add one to edit it.".into(),
-            ));
+            return Ok(Access::ReadOnly(tr!(
+                "This table has no primary key, so nothing names a single row. Add one to edit it."
+            )));
         }
         let replica = self.rows("SELECT pg_is_in_recovery()").await?;
         if replica.first().is_some_and(|row| row.get(0) == Some("t")) {
-            return Ok(Access::ReadOnly(
-                "This server is a replica, which only the main server changes.".into(),
-            ));
+            return Ok(Access::ReadOnly(tr!(
+                "This server is a replica, which only the main server changes."
+            )));
         }
         // Old servers lack some of these columns, and as JSON they are simply missing.
         let rows = self
@@ -335,7 +342,10 @@ impl Postgres {
             .await?;
         let rules = table.columns.iter().map(|column| {
             let row = rows.iter().find(|row| row.get(0) == Some(&column.name));
-            read_rules(column, row.with_context(|| format!("The column {} no longer exists", column.name))?)
+            read_rules(
+                column,
+                row.with_context(|| said!("The column %{column} no longer exists", column = column.name))?,
+            )
         });
         Ok(Access::Editable(EditRules { columns: rules.collect::<Result<_>>()?, can_add_rows: true }))
     }
@@ -591,20 +601,19 @@ fn read_rules(column: &Column, row: &SimpleQueryRow) -> Result<ColumnRules> {
     let is_generated = !text(row, 3)?.is_empty();
     let identity = text(row, 4)?;
     let locked = match identity.as_str() {
-        _ if is_generated => Some("The server calculates this column."),
-        "a" => Some("The server numbers this column itself."),
+        _ if is_generated => Some(tr!("The server calculates this column.")),
+        "a" => Some(tr!("The server numbers this column itself.")),
         _ => None,
     };
     let choices = match row.get(5) {
-        Some(labels) => {
-            serde_json::from_str(labels).context("The server listed the values of a type unreadably")?
-        }
+        Some(labels) => serde_json::from_str(labels)
+            .context(said!("The server listed the values of a type unreadably"))?,
         None if column.data_type == "boolean" => vec!["true".to_owned(), "false".to_owned()],
         None => Vec::new(),
     };
     Ok(ColumnRules {
         choices,
-        locked: locked.map(str::to_owned),
+        locked,
         accepts_null: text(row, 1)? == "t",
         has_default: text(row, 2)? == "t" || is_generated || !identity.is_empty(),
         is_preview: false,
@@ -612,7 +621,7 @@ fn read_rules(column: &Column, row: &SimpleQueryRow) -> Result<ColumnRules> {
 }
 
 fn connection_config(url: &str, password: Option<&str>) -> Result<(Config, certificates::Files)> {
-    let mut url = Url::parse(url).context("This is not a valid connection URL")?;
+    let mut url = Url::parse(url).context(said!("This is not a valid connection URL"))?;
     // The client only knows "require", and it always verifies the certificate then.
     let mut certificates = certificates::Files::default();
     let options: Vec<(String, String)> = url
@@ -625,7 +634,7 @@ fn connection_config(url: &str, password: Option<&str>) -> Result<(Config, certi
         .collect();
     url.set_query(None);
     if url.set_scheme("postgres").is_err() {
-        bail!("This is not a valid connection URL");
+        bail!(said!("This is not a valid connection URL"));
     }
     if !options.is_empty() {
         url.query_pairs_mut().extend_pairs(options);
@@ -648,7 +657,7 @@ fn tls_connector(mode: SslMode, certificates: &certificates::Files) -> Result<Tl
     tls.danger_accept_invalid_certs(accept_any_certificate)
         .danger_accept_invalid_hostnames(accept_any_certificate);
     certificates.add_to(&mut tls)?;
-    tls.build().context("TLS is not available")
+    tls.build().context(said!("TLS is not available"))
 }
 
 /// Says what the server said, or the innermost cause when it never answered.
@@ -749,7 +758,7 @@ fn read_key_column(row: &SimpleQueryRow) -> Result<KeyColumn> {
 }
 
 fn text(row: &SimpleQueryRow, index: usize) -> Result<String> {
-    row.get(index).map(str::to_owned).context("The server left out a value it always sends")
+    row.get(index).map(str::to_owned).context(said!("The server left out a value it always sends"))
 }
 
 #[cfg(test)]

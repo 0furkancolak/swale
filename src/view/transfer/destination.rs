@@ -25,7 +25,7 @@ use crate::{
     transfer::load::{Target, TargetColumn},
 };
 
-const LEFT_OUT: &str = "Leave out";
+const LEFT_OUT: &str = phrase!("Leave out");
 const COLUMN_WIDTH: f32 = 200.;
 
 /// A column that arrives.
@@ -86,12 +86,12 @@ impl Destination {
         cx: &mut Context<Self>,
     ) -> Self {
         let (name, typing) =
-            text_field(suggested_name, "Table name", window, cx, |_: &mut Self, cx| cx.notify());
+            text_field(suggested_name, tr!("Table name"), window, cx, |_: &mut Self, cx| cx.notify());
         let rows = arriving.into_iter().map(|arriving| {
             let (new_name, naming) =
-                text_field(&arriving.name, "Column name", window, cx, |_: &mut Self, cx| cx.notify());
+                text_field(&arriving.name, tr!("Column name"), window, cx, |_: &mut Self, cx| cx.notify());
             let (new_type, typing) =
-                text_field(&arriving.data_type, "Type", window, cx, |_: &mut Self, cx| cx.notify());
+                text_field(&arriving.data_type, tr!("Type"), window, cx, |_: &mut Self, cx| cx.notify());
             Row { arriving, is_chosen: true, new_name, new_type, existing: None, _typing: [naming, typing] }
         });
         let rows = rows.collect();
@@ -175,7 +175,7 @@ impl Destination {
         let (schema, table) = if is_new {
             (self.schema.clone(), text_of(&self.name, cx))
         } else {
-            let table = self.chosen_table.as_ref().context("Choose a table")?;
+            let table = self.chosen_table.as_ref().context(said!("Choose a table"))?;
             (table.schema.clone(), table.name.clone())
         };
         let mut chosen = Vec::new();
@@ -190,13 +190,19 @@ impl Destination {
             };
             let Some(column) = column else {
                 let may_leave = self.leaving == Leaving::Allowed;
-                ensure!(may_leave, "{} has no place. Copy a query without it instead", row.arriving.name);
+                ensure!(
+                    may_leave,
+                    said!(
+                        "%{arriving} has no place. Copy a query without it instead",
+                        arriving = row.arriving.name
+                    )
+                );
                 continue;
             };
-            ensure!(!column.name.is_empty(), "{} needs a name", row.arriving.name);
-            ensure!(!column.data_type.is_empty(), "{} needs a type", column.name);
+            ensure!(!column.name.is_empty(), said!("%{arriving} needs a name", arriving = row.arriving.name));
+            ensure!(!column.data_type.is_empty(), said!("%{column} needs a type", column = column.name));
             let is_twice = columns.iter().any(|earlier| earlier.name == column.name);
-            ensure!(!is_twice, "Two columns go into {}", column.name);
+            ensure!(!is_twice, said!("Two columns go into %{column}", column = column.name));
             chosen.push(index);
             columns.push(column);
         }
@@ -208,14 +214,15 @@ impl Destination {
     // Rendering
 
     fn render_table(&self, cx: &mut Context<Self>) -> Div {
-        let kinds = [(Into::New, "New table"), (Into::Existing, "Existing table")].map(|(into, label)| {
-            Button::new(label).label(label).selected(self.into == into).on_click(cx.listener(
-                move |destination, _, _, cx| {
-                    destination.into = into;
-                    cx.notify();
-                },
-            ))
-        });
+        let kinds =
+            [(Into::New, tr!("New table")), (Into::Existing, tr!("Existing table"))].map(|(into, label)| {
+                Button::new(label.clone()).label(label).selected(self.into == into).on_click(cx.listener(
+                    move |destination, _, _, cx| {
+                        destination.into = into;
+                        cx.notify();
+                    },
+                ))
+            });
         let mut schemas: Vec<String> = self.tables.iter().map(|table| table.schema.clone()).collect();
         schemas.push(self.schema.clone());
         schemas.sort();
@@ -229,11 +236,11 @@ impl Destination {
                         cx.notify();
                     })
                 });
-                let name = Input::new(&self.name).id("into-name").aria_label("Table name").small();
+                let name = Input::new(&self.name).id("into-name").aria_label(tr!("Table name")).small();
                 h_flex().gap_2().children(schema).child(name.w(px(240.)))
             }
             Into::Existing => {
-                let chosen = self.chosen_table.as_ref().map_or("Choose a table".to_owned(), label_of);
+                let chosen = self.chosen_table.as_ref().map_or_else(|| tr!("Choose a table"), label_of);
                 let tables = self.tables.iter().map(label_of).collect();
                 h_flex().child(picker("into-table", chosen, tables, cx, |destination, picked, _, cx| {
                     destination.choose_table(&picked, cx);
@@ -249,15 +256,15 @@ impl Destination {
             Into::New => {
                 let check = (self.leaving == Leaving::Allowed).then(|| {
                     Checkbox::new(("take-column", index))
-                        .accessibility_label(format!("Take {}", row.arriving.name))
+                        .accessibility_label(tr!("Take %{arriving}", arriving = row.arriving.name))
                         .checked(row.is_chosen)
                         .on_click(cx.listener(move |destination, checked: &bool, _, cx| {
                             destination.rows[index].is_chosen = *checked;
                             cx.notify();
                         }))
                 });
-                let name = Input::new(&row.new_name).id(("new-column", index)).aria_label("Column name");
-                let data_type = Input::new(&row.new_type).id(("new-type", index)).aria_label("Type");
+                let name = Input::new(&row.new_name).id(("new-column", index)).aria_label(tr!("Column name"));
+                let data_type = Input::new(&row.new_type).id(("new-type", index)).aria_label(tr!("Type"));
                 h_flex()
                     .gap_2()
                     .children(check)
@@ -265,9 +272,10 @@ impl Destination {
                     .child(data_type.small().w(px(160.)))
             }
             Into::Existing => {
-                let mut options = vec![LEFT_OUT.to_owned()];
+                let mut options = vec![tr!(LEFT_OUT)];
                 options.extend(self.columns.iter().map(|column| column.name.clone()));
-                let chosen = row.existing.as_ref().map_or(LEFT_OUT, |column| &column.name).to_owned();
+                let chosen =
+                    row.existing.as_ref().map_or_else(|| tr!(LEFT_OUT), |column| column.name.clone());
                 let data_type = row.existing.as_ref().map(|column| column.data_type.clone());
                 let place =
                     picker(("column", index), chosen, options, cx, move |destination, picked, _, cx| {
@@ -298,7 +306,7 @@ impl Render for Destination {
             .gap_3()
             .child(self.render_table(cx))
             .children(self.error.clone().map(|error| error_text("destination-error", error, cx)))
-            .child(v_flex().gap_1().child(heading("Columns", cx)).children(rows))
+            .child(v_flex().gap_1().child(heading(tr!("Columns"), cx)).children(rows))
     }
 }
 

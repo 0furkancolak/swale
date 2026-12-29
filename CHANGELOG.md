@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Swale speaks English, German and Turkish. It takes the language of the system, and the settings have another choice.
+- A light appearance beside the dark one, under Appearance in the settings. It can also follow the system. Swale stays dark until you choose.
+
 ## 0.4.0
 
 - Columns are as narrow as their name and values, so more of them fit on the screen. The type stands in the header where there is room for it, and always under Structure.

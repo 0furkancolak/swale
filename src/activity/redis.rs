@@ -15,34 +15,37 @@ pub async fn read(server: &Redis) -> Result<Activity> {
         .filter_map(|line| line.split_once(':'))
         .filter_map(|(name, value)| Some((name, value.trim().parse().ok()?)))
         .collect();
-    let connected = *counters.get("connected_clients").context("The server did not count its clients")?;
+    let connected =
+        *counters.get("connected_clients").context(said!("The server did not count its clients"))?;
     // Old servers leave the limit out.
     let connections = match counters.get("maxclients") {
-        Some(limit) => Figure::used("Connections", connected, *limit),
-        None => Figure::new("Connections", connected),
+        Some(limit) => Figure::used(tr!("Connections"), connected, *limit),
+        None => Figure::new(tr!("Connections"), connected),
     };
     // Waiting for work is what BLPOP is for, so this is no alarm.
-    let blocked = Figure::new("Blocked", counters.get("blocked_clients").copied().unwrap_or(0));
+    let blocked = Figure::new(tr!("Blocked"), counters.get("blocked_clients").copied().unwrap_or(0));
     let mut activity = Activity { figures: vec![connections, blocked], ..Activity::default() };
 
     if connected > MAX_LISTED_CLIENTS {
-        activity
-            .notes
-            .push("There are too many clients to list them without slowing the server down.".into());
+        activity.notes.push(tr!("There are too many clients to list them without slowing the server down."));
         return Ok(activity);
     }
     match server.ask_text(&["CLIENT", "LIST"]).await {
         Ok(list) => {
             let mut sessions = read_clients(&list);
             if sessions.len() > MAX_SESSIONS {
-                activity
-                    .notes
-                    .push(format!("The {MAX_SESSIONS} busiest of {} clients are listed.", sessions.len()));
+                activity.notes.push(tr!(
+                    "The %{most} busiest of %{count} clients are listed.",
+                    most = MAX_SESSIONS,
+                    count = sessions.len()
+                ));
                 sessions.truncate(MAX_SESSIONS);
             }
             activity.sessions = Some(sessions);
         }
-        Err(error) => activity.notes.push(format!("The clients could not be listed: {error:#}")),
+        Err(error) => activity
+            .notes
+            .push(tr!("The clients could not be listed: %{error}", error = format!("{error:#}"))),
     }
     Ok(activity)
 }

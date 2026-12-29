@@ -37,8 +37,11 @@ impl Redis {
                 "hash" | "set" => KeyContent::Items(self.scanned_page(key, kind, start).await?),
                 "list" | "zset" => KeyContent::Items(self.counted_page(key, kind, start).await?),
                 "stream" => KeyContent::Items(self.stream_page(key, start).await?),
-                "none" => bail!("This key is gone, or its name is not plain text"),
-                other => bail!("Swale cannot show a key of the type {other}. Use its commands in a query"),
+                "none" => bail!(said!("This key is gone, or its name is not plain text")),
+                other => bail!(said!(
+                    "Swale cannot show a key of the type %{other}. Use its commands in a query",
+                    other
+                )),
             })
         };
         self.until_cancelled(content).await
@@ -70,7 +73,8 @@ impl Redis {
             command.arg(key).arg(&cursor).arg("COUNT").arg(page_rows());
             let answer: Value = self.ask(&command).await?;
             cursor = cursor_of(&answer)?;
-            found = scanned_items(answer).context("The server answered in a way Swale does not know")?;
+            found =
+                scanned_items(answer).context(said!("The server answered in a way Swale does not know"))?;
             if cursor == "0" {
                 break;
             }
@@ -132,9 +136,9 @@ impl Redis {
 }
 
 fn cursor_of(answer: &Value) -> Result<String> {
-    let Value::Array(parts) = answer else { bail!("The server sent no place to go on from") };
+    let Value::Array(parts) = answer else { bail!(said!("The server sent no place to go on from")) };
     let cursor = parts.first().and_then(super::read::<String>);
-    cursor.context("The server sent no place to go on from")
+    cursor.context(said!("The server sent no place to go on from"))
 }
 
 fn row<const COUNT: usize>(cells: [&String; COUNT]) -> Row {

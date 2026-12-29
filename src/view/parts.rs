@@ -67,7 +67,7 @@ pub fn error_text(id: &'static str, error: impl Into<SharedString>, cx: &App) ->
 }
 
 pub fn retry_button(on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Button {
-    Button::new("retry").outline().small().label("Try again").on_click(on_click)
+    Button::new("retry").outline().small().label(tr!("Try again")).on_click(on_click)
 }
 
 /// The asset path of the logo of the database a URL leads to.

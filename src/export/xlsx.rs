@@ -115,7 +115,7 @@ impl Workbook {
     pub fn write(&mut self, output: &mut Output, columns: &[Column], row: &Row) -> Result<()> {
         ensure!(
             self.rows < MAX_ROWS,
-            "Excel holds {MAX_ROWS} rows in a sheet at most. Export as CSV instead"
+            said!("Excel holds %{most} rows in a sheet at most. Export as CSV instead", most = MAX_ROWS)
         );
         let mut cells = String::from("<row>");
         for (column, value) in columns.iter().zip(row) {
@@ -229,16 +229,18 @@ impl Entry {
 
 /// shortcut: an archive has no more than 4 GB, upgrade to ZIP64 when a sheet with fewer than a million rows is larger.
 fn small(number: u64) -> Result<[u8; 4]> {
-    let number = u32::try_from(number).context("The rows are too large for Excel. Export as CSV instead")?;
+    let number =
+        u32::try_from(number).context(said!("The rows are too large for Excel. Export as CSV instead"))?;
     Ok(number.to_le_bytes())
 }
 
 /// Text never becomes a formula in a cell of this kind.
 fn push_text_cell(cells: &mut String, text: &str) -> Result<()> {
     if text.encode_utf16().count() > MAX_CELL_LENGTH {
-        bail!(
-            "A value is longer than the {MAX_CELL_LENGTH} characters that Excel allows. Export as CSV instead"
-        );
+        bail!(said!(
+            "A value is longer than the %{most} characters that Excel allows. Export as CSV instead",
+            most = MAX_CELL_LENGTH
+        ));
     }
     cells.push_str(r#"<c t="inlineStr"><is><t xml:space="preserve">"#);
     for (index, character) in text.char_indices() {

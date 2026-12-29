@@ -138,9 +138,9 @@ impl Editing {
     pub fn missing_text(&self, column: usize) -> Option<&'static str> {
         let rules = self.rules(column)?;
         match rules {
-            _ if rules.has_default => Some("default"),
+            _ if rules.has_default => Some(phrase!("default")),
             _ if rules.accepts_null => None,
-            _ => Some("required"),
+            _ => Some(phrase!("required")),
         }
     }
 
@@ -162,10 +162,10 @@ impl Grid {
             return Some(reason.to_owned());
         }
         if self.editing.is_saving() {
-            return Some("Wait until the changes are saved.".into());
+            return Some(tr!("Wait until the changes are saved."));
         }
         if self.is_reloading() {
-            return Some("Wait until the rows are loaded.".into());
+            return Some(tr!("Wait until the rows are loaded."));
         }
         let RowPlace::Stored(row) = place else { return None };
         row_key(&source.table, &self.rows.row(row)).err().map(|error| format!("{error:#}."))
@@ -177,7 +177,7 @@ impl Grid {
 
     fn cell_lock(&self, place: RowPlace, column: usize) -> Option<String> {
         if self.editing.changes.is_deleted(place) {
-            return Some("This row will be deleted. Undo that to change it.".into());
+            return Some(tr!("This row will be deleted. Undo that to change it."));
         }
         let is_column_locked = || self.editing.rules(column)?.locked.clone();
         self.row_lock(place).or_else(is_column_locked)
@@ -188,7 +188,7 @@ impl Grid {
         let name = &self.columns[column].name;
         let key = &self.source.as_ref()?.table.key;
         let is_whole_key = key.len() == 1 && key.iter().all(|part| part.name == *name);
-        is_whole_key.then(|| format!("Each row needs its own {name}."))
+        is_whole_key.then(|| tr!("Each row needs its own %{name}.", name))
     }
 
     /// The value that is on screen or was typed. None when it is only on the server in full.
@@ -252,8 +252,14 @@ fn without_locked<T>(
         return Err(reason.clone());
     }
     let count = reasons.len();
-    let cells = if count == 1 { "1 cell was".to_owned() } else { format!("{count} cells were") };
-    Ok((open, Some(format!("{cells} left out. {reason}"))))
+    let text = counted!(
+        count,
+        "%{count} cell was left out. %{reason}",
+        "%{count} cells were left out. %{reason}",
+        count,
+        reason
+    );
+    Ok((open, Some(text)))
 }
 
 pub fn explain(table: &mut Table, reason: impl Into<SharedString>, cx: &mut Context<Table>) {
@@ -388,7 +394,7 @@ pub fn show_value(
         // The answer to a query holds all there is to show.
         RowPlace::Stored(row) if grid.source.is_some() && grid.known_value(place, column).is_none() => row,
         _ => {
-            let text = grid.stand_in(row, column).map_or_else(|| grid.text(row, column), str::to_owned);
+            let text = grid.stand_in(row, column).unwrap_or_else(|| grid.text(row, column));
             return value_editor::show(name, text, value_editor::Shown::Whole, window, cx);
         }
     };
@@ -440,7 +446,7 @@ fn with_stored_values(
         return go_on(table, known.into_iter().map(Option::flatten).collect(), window, cx);
     }
     let Some(values) = read_whole_values(grid, unknown, cx) else { return };
-    grid.editing.notice = Some("Reading the whole value".into());
+    grid.editing.notice = Some(tr!("Reading the whole value").into());
     grid.editing.undo_id = None;
     let reading = cx.spawn_in(window, async move |table, cx| {
         let values = values.await;
@@ -558,7 +564,7 @@ fn open_choices(
     let entity = cx.entity();
     let menu = PopupMenu::build(window, cx, |menu, _, _| {
         let menu = menu.scrollable(true).max_h(px(300.));
-        let menu = if rows.len() > 1 { menu.label(format!("{} rows", rows.len())) } else { menu };
+        let menu = if rows.len() > 1 { menu.label(tr!("%{count} rows", count = rows.len())) } else { menu };
         values.fold(menu, |menu, value| {
             let is_current = current.as_ref() == Some(&value);
             let (rows, table) = (rows.clone(), entity.clone());
@@ -689,7 +695,11 @@ fn open_value_editor(
     let info = &grid.columns[column];
     let accepts_null = grid.editing.accepts_null(column);
     let is_for_many = cells.len() > 1;
-    let name = if is_for_many { format!("{} in {} rows", info.name, cells.len()) } else { info.name.clone() };
+    let name = if is_for_many {
+        tr!("%{column} in %{count} rows", column = info.name, count = cells.len())
+    } else {
+        info.name.clone()
+    };
     let content = value_editor::Content { name: name.into(), value: value.clone(), accepts_null };
     let view = cx.weak_entity();
     value_editor::open(content, window, cx, move |new_value, _, cx| {
@@ -824,7 +834,7 @@ pub fn fill(
         let name = &grid.columns[cell.column].name;
         let lock = grid.cell_lock(cell.place, cell.column);
         let lock = lock.or_else(|| grid.same_value_lock(cell.column).filter(|_| repeats_key));
-        lock.or_else(|| refuses_null.then(|| format!("{name} does not accept NULL.")))
+        lock.or_else(|| refuses_null.then(|| tr!("%{name} does not accept NULL.", name)))
     };
     let (cells, left_out) = match without_locked(cells, lock) {
         Ok(open) => open,
@@ -843,7 +853,7 @@ pub fn fill(
 pub fn add_row(table: &mut Table, window: &mut Window, cx: &mut Context<Table>) {
     let editing = &table.delegate().editing;
     if matches!(editing.access, Some(Access::Editable(_))) && !editing.can_add_rows() {
-        return explain(table, "Rows cannot be added here.", cx);
+        return explain(table, tr!("Rows cannot be added here."), cx);
     }
     show_new_row(table, Default::default(), window, cx);
 }
@@ -924,7 +934,7 @@ pub fn duplicate_row(table: &mut Table, row: usize, window: &mut Window, cx: &mu
         });
     });
     table.delegate_mut().editing.reading = Some(reading);
-    explain(table, "Reading the whole row", cx);
+    explain(table, tr!("Reading the whole row"), cx);
 }
 
 /// The selected rows, or the row of the selected cell.
@@ -1089,7 +1099,7 @@ pub fn review_and_save(table: &Entity<Table>, window: &mut Window, cx: &mut App)
     table.update(cx, |table, cx| {
         let editing = &mut table.delegate_mut().editing;
         editing.saving = Some(task);
-        editing.notice = Some("Checking whether this can be undone".into());
+        editing.notice = Some(tr!("Checking whether this can be undone").into());
         cx.notify();
     });
 }
@@ -1143,7 +1153,7 @@ fn finish_saving(
                 select_cell(table, row - gone_above, column, cx);
             }
             after_selecting(cx, move |table, cx| {
-                explain(table, format!("Saved {}", format_changes(saved.len())), cx);
+                explain(table, tr!("Saved %{changes}", changes = format_changes(saved.len())), cx);
                 table.delegate_mut().editing.undo_id = undo_id;
             });
         }
@@ -1182,20 +1192,24 @@ pub fn ask_to_discard(
         let editing = &table.read(cx).delegate().editing;
         if editing.is_saving() {
             return dialog
-                .title("Changes are being saved")
-                .description("Wait a moment and try again.")
-                .button_props(DialogButtonProps::default().ok_text("Close"));
+                .title(tr!("Changes are being saved"))
+                .description(tr!("Wait a moment and try again."))
+                .button_props(DialogButtonProps::default().ok_text(tr!("Close")));
         }
         let count = editing.changes.count();
         let (table, go_on) = (table.clone(), go_on.clone());
         let buttons = DialogButtonProps::default()
-            .ok_text("Discard")
+            .ok_text(tr!("Discard"))
             .ok_variant(ButtonVariant::Danger)
-            .cancel_text("Keep editing")
+            .cancel_text(tr!("Keep editing"))
             .show_cancel(true);
         dialog
-            .title(format!("Discard {}?", format_changes(count)))
-            .description(if count == 1 { "It is not saved yet." } else { "They are not saved yet." })
+            .title(tr!("Discard %{changes}?", changes = format_changes(count)))
+            .description(if count == 1 {
+                tr!("It is not saved yet.")
+            } else {
+                tr!("They are not saved yet.")
+            })
             .button_props(buttons)
             .on_ok(move |_, window, cx| {
                 table.update(cx, |table, cx| discard(table, cx));

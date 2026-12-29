@@ -99,7 +99,7 @@ pub async fn object_statement(server: &Server, object: &Object) -> Result<String
              FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace WHERE t.oid = {oid}::oid"
         ),
     };
-    let [statement] = read(server, &query).await?.pop().context("It no longer exists")?;
+    let [statement] = read(server, &query).await?.pop().context(said!("It no longer exists"))?;
     Ok(statement)
 }
 
@@ -185,7 +185,7 @@ async fn read_storage(server: &Server, oid: &str) -> Result<Storage> {
          FROM pg_class c WHERE c.oid = {oid}::oid"
     );
     let [persistence, suffix, view_query, comment, has_row_security] =
-        read(server, &query).await?.pop().context("It no longer exists")?;
+        read(server, &query).await?.pop().context(said!("It no longer exists"))?;
     Ok(Storage { persistence, suffix, view_query, comment, has_row_security: has_row_security == "t" })
 }
 

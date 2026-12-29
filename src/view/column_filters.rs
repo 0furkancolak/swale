@@ -98,7 +98,7 @@ impl ColumnFilters {
 
     fn push(&mut self, condition: Condition, window: &mut Window, cx: &mut Context<Self>) {
         let value =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Value").default_value(condition.value));
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Value")).default_value(condition.value));
         let id = self.next_id;
         let events = cx.subscribe_in(&value, window, move |view, value, event, window, cx| match event {
             InputEvent::PressEnter { .. } => {
@@ -254,12 +254,12 @@ impl ColumnFilters {
         let operator = Button::new(("filter-operator", id))
             .outline()
             .xsmall()
-            .label(line.operator.label())
+            .label(tr!(line.operator.label()))
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
                 let items = Operator::ALL.map(|operator| {
                     let view = view.clone();
-                    PopupMenuItem::new(operator.label()).on_click(move |_, _, cx| {
+                    PopupMenuItem::new(tr!(operator.label())).on_click(move |_, _, cx| {
                         _ = view.update(cx, |view, cx| view.change(id, cx, |line| line.operator = operator));
                     })
                 });
@@ -273,7 +273,7 @@ impl ColumnFilters {
             let dates = line.dates.as_ref().map(|(chooser, _)| under_cell(chooser.clone()));
             let input = Input::new(&line.value)
                 .id(("filter-value", id))
-                .aria_label(format!("Value for {}", line.column))
+                .aria_label(tr!("Value for %{column}", column = line.column))
                 .xsmall()
                 .w(px(220.))
                 .text_xs()
@@ -289,7 +289,7 @@ impl ColumnFilters {
             .ghost()
             .xsmall()
             .icon(IconName::X)
-            .tooltip("Remove this filter")
+            .tooltip(tr!("Remove this filter"))
             .on_click(cx.listener(move |view, _, _, cx| view.remove(id, cx)));
         h_flex().gap_1p5().child(column).child(operator).children(choice).children(value).child(remove)
     }
@@ -302,7 +302,7 @@ impl ColumnFilters {
     ) -> impl IntoElement + use<> {
         let id = line.id;
         let current = line.value.read(cx).value();
-        let label = if current.is_empty() { "Choose".into() } else { current.clone() };
+        let label = if current.is_empty() { tr!("Choose").into() } else { current.clone() };
         let view = cx.weak_entity();
         Button::new(("filter-choice", id)).outline().xsmall().label(label).dropdown_caret(true).dropdown_menu(
             move |menu, _, _| {

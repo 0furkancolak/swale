@@ -50,14 +50,14 @@ pub async fn describe_relation(server: &Server, relation: &Relation) -> Result<S
     let columns = columns_of(server, relation).await?;
     let names_of = |kind: &str| {
         let names = columns.iter().filter(|column| column.kind == kind).map(|column| match kind {
-            "clustering" if column.order == "desc" => format!("{} descending", column.name),
+            "clustering" if column.order == "desc" => tr!("%{column} descending", column = column.name),
             _ => column.name.clone(),
         });
         names.collect::<Vec<_>>().join(", ")
     };
     let facts = [
-        ("Partition key, where a row is stored", names_of("partition_key")),
-        ("Clustering key, the order inside a partition", names_of("clustering")),
+        (tr!("Partition key, where a row is stored"), names_of("partition_key")),
+        (tr!("Clustering key, the order inside a partition"), names_of("clustering")),
     ];
     let facts = facts.into_iter().filter(|(_, names)| !names.is_empty());
     let facts = facts.map(|(name, names)| Fact { name, value: Quantity::Text(names) }).collect();
@@ -76,10 +76,10 @@ pub async fn describe_relation(server: &Server, relation: &Relation) -> Result<S
     let indexes = indexes.collect();
     let columns = columns.into_iter().map(|column| {
         let comment = match column.kind.as_str() {
-            "partition_key" => "partition key",
-            "clustering" => "clustering key",
-            "static" => "one value for the whole partition",
-            _ => "",
+            "partition_key" => tr!("partition key"),
+            "clustering" => tr!("clustering key"),
+            "static" => tr!("one value for the whole partition"),
+            _ => String::new(),
         };
         ColumnDetails {
             is_in_key: matches!(column.kind.as_str(), "partition_key" | "clustering"),

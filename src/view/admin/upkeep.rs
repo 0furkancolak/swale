@@ -46,7 +46,7 @@ impl Loading {
             }
             Self::Done => None,
             Self::Failed(error) => {
-                Some(message("This could not be read", error.clone(), cx).into_any_element())
+                Some(message(tr!("This could not be read"), error.clone(), cx).into_any_element())
             }
         }
     }
@@ -137,14 +137,15 @@ impl SizesView {
 
 impl Render for SizesView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let shown = [(Shown::Tables, "Tables"), (Shown::Indexes, "Indexes")].map(|(shown, label)| {
-            Button::new(label).label(label).selected(self.shown == shown).on_click(cx.listener(
-                move |view, _, _, cx| {
-                    view.shown = shown;
-                    view.read(cx);
-                },
-            ))
-        });
+        let shown =
+            [(Shown::Tables, tr!("Tables")), (Shown::Indexes, tr!("Indexes"))].map(|(shown, label)| {
+                Button::new(label.clone()).label(label).selected(self.shown == shown).on_click(cx.listener(
+                    move |view, _, _, cx| {
+                        view.shown = shown;
+                        view.read(cx);
+                    },
+                ))
+            });
         let has_choice = self.chosen.is_some();
         let actions = Action::all(self.server.engine()).iter().map(|action| {
             Button::new(action.label())
@@ -157,7 +158,7 @@ impl Render for SizesView {
         });
         let hint = match &self.chosen {
             Some((schema, table)) => format!("{schema}.{table}"),
-            None => "Choose a table".to_owned(),
+            None => tr!("Choose a table"),
         };
         let header = bar(cx)
             .child(ButtonGroup::new("sizes-of").outline().small().children(shown))
@@ -210,7 +211,7 @@ impl SettingsView {
     pub fn new(server: Arc<Server>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let grid = cx.new(|cx| new_grid_state(window, cx));
         let (search, changes) =
-            text_field("", "Find a setting", window, cx, |view: &mut Self, cx| view.filter(cx));
+            text_field("", tr!("Find a setting"), window, cx, |view: &mut Self, cx| view.filter(cx));
         let read = runtime::spawn(cx, async move { maintenance::settings(&server).await });
         let loading = cx.spawn(async move |view, cx| {
             let read = read.await;
@@ -249,7 +250,7 @@ impl SettingsView {
 
 impl Render for SettingsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let search = Input::new(&self.search).id("find-setting").aria_label("Find a setting").small();
+        let search = Input::new(&self.search).id("find-setting").aria_label(tr!("Find a setting")).small();
         let content = self
             .loading
             .render(cx)
@@ -272,7 +273,7 @@ pub struct ExtensionsView {
 impl ExtensionsView {
     pub fn new(server: Arc<Server>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (search, changes) =
-            text_field("", "Find an extension", window, cx, |_: &mut Self, cx| cx.notify());
+            text_field("", tr!("Find an extension"), window, cx, |_: &mut Self, cx| cx.notify());
         let mut view =
             Self { server, extensions: Vec::new(), search, loading: Loading::Done, _search: changes };
         view.read(cx);
@@ -304,23 +305,23 @@ impl ExtensionsView {
         let is_old = extension.installed.as_ref().is_some_and(|installed| *installed != extension.available);
         let mut actions = Vec::new();
         if is_old {
-            actions.push(("Update", maintenance::update_extension as fn(&str) -> _));
+            actions.push((tr!("Update"), maintenance::update_extension as fn(&str) -> _));
         }
         actions.push(match extension.installed {
-            Some(_) => ("Remove", maintenance::drop_extension as fn(&str) -> _),
-            None => ("Install", maintenance::install_extension as fn(&str) -> _),
+            Some(_) => (tr!("Remove"), maintenance::drop_extension as fn(&str) -> _),
+            None => (tr!("Install"), maintenance::install_extension as fn(&str) -> _),
         });
         let buttons = actions.into_iter().map(|(label, steps)| {
             let name = extension.name.clone();
-            Button::new((label, index)).ghost().small().label(label).on_click(cx.listener(
-                move |view, _, window, cx| {
+            Button::new((SharedString::from(label.clone()), index)).ghost().small().label(label).on_click(
+                cx.listener(move |view, _, window, cx| {
                     let this = cx.weak_entity();
                     let steps = steps(&name);
                     propose(&view.server, steps, Some(name.clone()), window, cx, move |_, _, cx| {
                         _ = this.update(cx, |view, cx| view.read(cx));
                     });
-                },
-            ))
+                }),
+            )
         });
         h_flex()
             .flex_shrink_0()
@@ -353,7 +354,8 @@ impl ExtensionsView {
 
 impl Render for ExtensionsView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let search = Input::new(&self.search).id("find-extension").aria_label("Find an extension").small();
+        let search =
+            Input::new(&self.search).id("find-extension").aria_label(tr!("Find an extension")).small();
         let wanted = text_of(&self.search, cx).to_lowercase();
         let content = self.loading.render(cx).unwrap_or_else(|| {
             let found = self.extensions.iter().enumerate().filter(|(_, extension)| {

@@ -39,7 +39,7 @@ static IN_USE: Mutex<Vec<Use>> = Mutex::new(Vec::new());
 
 /// Connects to `url` as the SSH server of the connection sees it. Must run inside a tokio runtime.
 pub async fn connect(connection: &Connection, url: &str, credentials: &Credentials) -> Result<Arc<Server>> {
-    let parsed = connection_url::parse(url).context("This is not a valid connection URL")?.url;
+    let parsed = connection_url::parse(url).context(said!("This is not a valid connection URL"))?.url;
     // Says what does not work before ssh asks anyone for a key.
     parsed.through_local_port(0)?;
     let settings = connection.parse_session_settings()?;

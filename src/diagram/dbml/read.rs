@@ -135,7 +135,7 @@ impl Setting {
     fn text(self) -> Read<String> {
         match self.value {
             SettingValue::Text(text) | SettingValue::Plain(text) => Ok(text),
-            _ => problem(self.line, format!("{} needs a text in quotes", self.key)),
+            _ => problem(self.line, tr!("%{key} needs a text in quotes", key = self.key)),
         }
     }
 }
@@ -191,7 +191,10 @@ impl Parser<'_> {
         if self.take_sign(sign) {
             return Ok(());
         }
-        problem(self.line(), format!("Expected {sign} {context}, found {}", self.describe()))
+        problem(
+            self.line(),
+            tr!("Expected %{sign} %{context}, found %{describe}", sign, context, describe = self.describe()),
+        )
     }
 
     fn is_word(&self, word: &str) -> bool {
@@ -206,21 +209,24 @@ impl Parser<'_> {
 
     fn describe(&self) -> String {
         match self.kind() {
-            Kind::NewLine => "the end of the line".to_owned(),
-            Kind::End => "the end of the file".to_owned(),
+            Kind::NewLine => tr!("the end of the line"),
+            Kind::End => tr!("the end of the file"),
             _ => self.source[self.token().range.clone()].chars().take(40).collect(),
         }
     }
 
     fn unexpected<T>(&self, expected: &str) -> Read<T> {
-        problem(self.line(), format!("Expected {expected}, found {}", self.describe()))
+        problem(
+            self.line(),
+            tr!("Expected %{expected}, found %{describe}", expected, describe = self.describe()),
+        )
     }
 
     fn end_of_line(&mut self) -> Read<()> {
         if matches!(self.kind(), Kind::NewLine | Kind::End) || self.is_sign('}') {
             return Ok(());
         }
-        self.unexpected("a new line")
+        self.unexpected(&tr!("a new line"))
     }
 
     fn name(&mut self, what: &str) -> Read<String> {
@@ -239,7 +245,7 @@ impl Parser<'_> {
             path.push(self.name(what)?);
         }
         if path.len() > 2 {
-            return problem(line, "A name has at most a schema in front of it");
+            return problem(line, tr!("A name has at most a schema in front of it"));
         }
         Ok(path)
     }
@@ -263,7 +269,7 @@ impl Parser<'_> {
             return Ok(false);
         }
         if *self.kind() == Kind::End {
-            return problem(block_line, "This block is not closed with }");
+            return problem(block_line, tr!("This block is not closed with }"));
         }
         Ok(true)
     }
@@ -278,7 +284,7 @@ impl Parser<'_> {
             let keyword = match self.kind() {
                 Kind::End => return Ok(()),
                 Kind::Word(word) => word.to_ascii_lowercase(),
-                _ => return self.unexpected("Table, Ref, Enum or another block"),
+                _ => return self.unexpected(&tr!("Table, Ref, Enum or another block")),
             };
             self.advance();
             match keyword.as_str() {
@@ -294,19 +300,21 @@ impl Parser<'_> {
                 "enum" => self.enumeration(line)?,
                 "ref" => self.reference(line)?,
                 "tablegroup" => self.group(line)?,
-                "note" => self.skip_block(line, "Sticky notes are not drawn")?,
-                "records" => self.skip_block(line, "Records are not read: a design has no rows")?,
-                "diagramview" => self.skip_block(line, "Diagram views are not used")?,
-                "metadata" => self.skip_block(line, "Metadata is not used")?,
+                "note" => self.skip_block(line, &tr!("Sticky notes are not drawn"))?,
+                "records" => self.skip_block(line, &tr!("Records are not read: a design has no rows"))?,
+                "diagramview" => self.skip_block(line, &tr!("Diagram views are not used"))?,
+                "metadata" => self.skip_block(line, &tr!("Metadata is not used"))?,
                 "dep" => {
                     self.skip_dependency();
-                    self.notice(line, "Dependencies are not drawn");
+                    self.notice(line, tr!("Dependencies are not drawn"));
                 }
                 "use" | "reuse" | "import" => {
                     self.skip_import();
-                    self.notice(line, "Other files are not read");
+                    self.notice(line, tr!("Other files are not read"));
                 }
-                _ => return problem(line, format!("{keyword} does not start a block that Swale knows")),
+                _ => {
+                    return problem(line, tr!("%{keyword} does not start a block that Swale knows", keyword));
+                }
             }
         }
     }
@@ -320,7 +328,7 @@ impl Parser<'_> {
         let mut depth = 0_usize;
         loop {
             match self.kind() {
-                Kind::End => return problem(line, "This block is not closed with }"),
+                Kind::End => return problem(line, tr!("This block is not closed with }")),
                 Kind::Sign('{') => depth += 1,
                 Kind::Sign('}') if depth <= 1 => {
                     self.advance();
@@ -359,17 +367,17 @@ impl Parser<'_> {
 
     fn project(&mut self, line: usize) -> Read<()> {
         if !self.is_sign('{') {
-            self.written.design.name = Some(self.name("the name of the project")?);
+            self.written.design.name = Some(self.name(&tr!("the name of the project"))?);
         }
-        self.open_block("after Project")?;
+        self.open_block(&tr!("after Project"))?;
         while self.has_entry(line)? {
             if self.is_word("note") {
                 self.written.design.note = Some(self.note()?);
                 continue;
             }
-            let key = self.name("a setting")?;
-            self.expect_sign(':', "after the name of the setting")?;
-            let value = self.text("a text in quotes")?;
+            let key = self.name(&tr!("a setting"))?;
+            self.expect_sign(':', &tr!("after the name of the setting"))?;
+            let value = self.text(&tr!("a text in quotes"))?;
             if key.eq_ignore_ascii_case("database_type") {
                 self.written.design.database_type = Some(value);
             }
@@ -383,11 +391,11 @@ impl Parser<'_> {
         self.advance();
         if self.take_sign(':') {
             self.skip_new_lines();
-            return self.text("a text in quotes");
+            return self.text(&tr!("a text in quotes"));
         }
-        self.expect_sign('{', "or : after Note")?;
+        self.expect_sign('{', &tr!("or : after Note"))?;
         self.skip_new_lines();
-        let text = self.text("a text in quotes")?;
+        let text = self.text(&tr!("a text in quotes"))?;
         if self.has_entry(line)? {
             return self.unexpected("}");
         }
@@ -400,9 +408,9 @@ impl Parser<'_> {
     }
 
     fn enumeration(&mut self, line: usize) -> Read<()> {
-        let name = name_of(self.path("the name of the enum")?);
+        let name = name_of(self.path(&tr!("the name of the enum"))?);
         let alias = self.alias()?;
-        self.open_block("after the name of the enum")?;
+        self.open_block(&tr!("after the name of the enum"))?;
         let mut values: Vec<EnumValue> = Vec::new();
         while self.has_entry(line)? {
             let value_line = self.line();
@@ -414,7 +422,7 @@ impl Parser<'_> {
                 }
             }
             if values.iter().any(|known| known.name == value.name) {
-                return problem(value_line, format!("{name} has {} twice", value.name));
+                return problem(value_line, tr!("%{name} has %{value} twice", name, value = value.name));
             }
             values.push(value);
             self.end_of_line()?;
@@ -429,7 +437,7 @@ impl Parser<'_> {
             self.advance();
             return Ok(number);
         }
-        self.name("a value")
+        self.name(&tr!("a value"))
     }
 
     fn alias(&mut self) -> Read<Option<String>> {
@@ -437,11 +445,11 @@ impl Parser<'_> {
             return Ok(None);
         }
         self.advance();
-        self.name("a short name after as").map(Some)
+        self.name(&tr!("a short name after as")).map(Some)
     }
 
     fn group(&mut self, line: usize) -> Read<()> {
-        let mut group = Group { name: self.name("the name of the group")?, ..Group::default() };
+        let mut group = Group { name: self.name(&tr!("the name of the group"))?, ..Group::default() };
         for setting in self.settings()? {
             match setting.key.as_str() {
                 "note" => group.note = Some(setting.text()?),
@@ -449,7 +457,7 @@ impl Parser<'_> {
                 _ => self.unknown_setting(&setting),
             }
         }
-        self.open_block("after the name of the group")?;
+        self.open_block(&tr!("after the name of the group"))?;
         let mut members = Vec::new();
         while self.has_entry(line)? {
             if self.is_note() {
@@ -457,7 +465,7 @@ impl Parser<'_> {
                 continue;
             }
             let member_line = self.line();
-            members.push((self.path("the name of a table")?, member_line));
+            members.push((self.path(&tr!("the name of a table"))?, member_line));
         }
         self.written.groups.push((group, members));
         Ok(())
@@ -466,7 +474,8 @@ impl Parser<'_> {
     // Tables
 
     fn table(&mut self, line: usize, start: usize) -> Read<WrittenTable> {
-        let mut table = Table { name: name_of(self.path("the name of the table")?), ..Table::default() };
+        let mut table =
+            Table { name: name_of(self.path(&tr!("the name of the table"))?), ..Table::default() };
         table.alias = self.alias()?;
         self.skip_new_lines();
         for setting in self.settings()? {
@@ -476,7 +485,7 @@ impl Parser<'_> {
                 _ => self.unknown_setting(&setting),
             }
         }
-        self.open_block("after the name of the table")?;
+        self.open_block(&tr!("after the name of the table"))?;
         let mut columns_end = self.previous_end();
         let mut body = Vec::new();
         while self.has_entry(line)? {
@@ -491,9 +500,9 @@ impl Parser<'_> {
                 self.advance();
                 self.checks(&mut table)?;
             } else if self.is_word("records") && matches!(self.following(), Kind::Sign('{' | '(' | '[')) {
-                self.skip_block(entry_line, "Records are not read: a design has no rows")?;
+                self.skip_block(entry_line, &tr!("Records are not read: a design has no rows"))?;
             } else if self.take_sign('~') {
-                body.push(BodyPart::Partial(self.name("the name of a partial")?, entry_line));
+                body.push(BodyPart::Partial(self.name(&tr!("the name of a partial"))?, entry_line));
                 columns_end = self.previous_end();
             } else {
                 body.push(BodyPart::Column(self.column()?));
@@ -515,7 +524,7 @@ impl Parser<'_> {
 
     fn column(&mut self) -> Read<WrittenColumn> {
         let line = self.line();
-        let name = self.name("a column, indexes, checks or Note")?;
+        let name = self.name(&tr!("a column, indexes, checks or Note"))?;
         let (data_type, type_path) = self.data_type(&name)?;
         let mut column = WrittenColumn {
             line,
@@ -551,18 +560,18 @@ impl Parser<'_> {
                     SettingValue::Text(text) => DefaultValue::Text(text),
                     SettingValue::Expression(expression) => DefaultValue::Expression(expression),
                     SettingValue::Plain(value) => plain_default(value, line)?,
-                    _ => return problem(line, "default needs a value"),
+                    _ => return problem(line, tr!("default needs a value")),
                 });
             }
             "check" => match setting.value {
                 SettingValue::Expression(expression) => column.checks.push(Check { name: None, expression }),
-                _ => return problem(line, "check needs an expression in backticks"),
+                _ => return problem(line, tr!("check needs an expression in backticks")),
             },
             "ref" => match setting.value {
                 SettingValue::Relation(operator, other) => {
                     column.relations.push(InlineRelation { line, operator, other });
                 }
-                _ => return problem(line, "ref needs a relation such as > users.id"),
+                _ => return problem(line, tr!("ref needs a relation such as > users.id")),
             },
             _ => self.unknown_setting(&setting),
         }
@@ -573,16 +582,16 @@ impl Parser<'_> {
     fn data_type(&mut self, column: &str) -> Read<(String, Option<Path>)> {
         let is_name = matches!(self.kind(), Kind::Word(_) | Kind::Quoted(_));
         if !is_name {
-            return problem(self.line(), format!("{column} has no type"));
+            return problem(self.line(), tr!("%{column} has no type", column));
         }
-        let path = self.path("a type")?;
+        let path = self.path(&tr!("a type"))?;
         let mut text = path.join(".");
         let mut is_plain = true;
         if self.is_sign('(') {
             let start = self.token().range.start;
             while !self.take_sign(')') {
                 if matches!(self.kind(), Kind::NewLine | Kind::End) {
-                    return problem(self.line(), format!("The type of {column} is not closed with )"));
+                    return problem(self.line(), tr!("The type of %{column} is not closed with )", column));
                 }
                 self.advance();
             }
@@ -595,24 +604,24 @@ impl Parser<'_> {
             if let Kind::Number(_) = self.kind() {
                 self.advance();
             }
-            self.expect_sign(']', "after the size of the array")?;
+            self.expect_sign(']', &tr!("after the size of the array"))?;
             text.push_str(&self.source[start..self.previous_end()]);
             is_plain = false;
         }
         let is_second_word = matches!(self.kind(), Kind::Word(word) if !word.eq_ignore_ascii_case("pk"));
         if is_second_word {
             let hint = format!("\"{text} {}\"", self.describe());
-            return problem(self.line(), format!("A type with spaces needs quotes, such as {hint}"));
+            return problem(self.line(), tr!("A type with spaces needs quotes, such as %{hint}", hint));
         }
         Ok((text, is_plain.then_some(path)))
     }
 
     fn checks(&mut self, table: &mut Table) -> Read<()> {
         let line = self.line();
-        self.open_block("after checks")?;
+        self.open_block(&tr!("after checks"))?;
         while self.has_entry(line)? {
             let Kind::Expression(expression) = self.kind() else {
-                return self.unexpected("an expression in backticks");
+                return self.unexpected(&tr!("an expression in backticks"));
             };
             let mut check = Check { name: None, expression: expression.clone() };
             self.advance();
@@ -630,7 +639,7 @@ impl Parser<'_> {
 
     fn indexes(&mut self, table: &mut Table) -> Read<()> {
         let block_line = self.line();
-        self.open_block("after indexes")?;
+        self.open_block(&tr!("after indexes"))?;
         while self.has_entry(block_line)? {
             let line = self.line();
             let mut index = Index { parts: self.index_parts()?, ..Index::default() };
@@ -651,11 +660,11 @@ impl Parser<'_> {
                 continue;
             }
             if !table.primary_key.is_empty() {
-                return problem(line, format!("{} has two primary keys", table.name));
+                return problem(line, tr!("%{table} has two primary keys", table = table.name));
             }
             for part in index.parts {
                 let IndexValue::Column(column) = part.value else {
-                    return problem(line, "A primary key is made of columns, not expressions");
+                    return problem(line, tr!("A primary key is made of columns, not expressions"));
                 };
                 table.primary_key.push(column);
             }
@@ -684,7 +693,7 @@ impl Parser<'_> {
                 break;
             }
         }
-        self.expect_sign(')', "after the columns of the index")?;
+        self.expect_sign(')', &tr!("after the columns of the index"))?;
         Ok(parts)
     }
 
@@ -694,19 +703,19 @@ impl Parser<'_> {
             self.advance();
             return Ok(IndexValue::Expression(expression));
         }
-        self.name("a column or an expression in backticks").map(IndexValue::Column)
+        self.name(&tr!("a column or an expression in backticks")).map(IndexValue::Column)
     }
 
     // Relations
 
     fn reference(&mut self, line: usize) -> Read<()> {
         let is_named = matches!(self.kind(), Kind::Word(_) | Kind::Quoted(_));
-        let name = if is_named { Some(self.path("the name of the relation")?.join(".")) } else { None };
+        let name = if is_named { Some(self.path(&tr!("the name of the relation"))?.join(".")) } else { None };
         if self.take_sign(':') {
             self.skip_new_lines();
             return self.one_reference(name);
         }
-        self.open_block("or : after Ref")?;
+        self.open_block(&tr!("or : after Ref"))?;
         while self.has_entry(line)? {
             self.one_reference(name.clone())?;
         }
@@ -751,21 +760,21 @@ impl Parser<'_> {
     /// `schema.table.column` or `table.(first, second)`.
     fn end(&mut self) -> Read<WrittenEnd> {
         let line = self.line();
-        let mut names = vec![self.name("a table and a column, such as users.id")?];
+        let mut names = vec![self.name(&tr!("a table and a column, such as users.id"))?];
         while self.take_sign('.') {
             if self.take_sign('(') {
-                let mut columns = vec![self.name("a column")?];
+                let mut columns = vec![self.name(&tr!("a column"))?];
                 while self.take_sign(',') {
-                    columns.push(self.name("a column")?);
+                    columns.push(self.name(&tr!("a column"))?);
                 }
-                self.expect_sign(')', "after the columns")?;
+                self.expect_sign(')', &tr!("after the columns"))?;
                 return table_path(names, line).map(|table| WrittenEnd { table, columns });
             }
-            names.push(self.name("a column")?);
+            names.push(self.name(&tr!("a column"))?);
         }
         let column = names.pop().unwrap_or_default();
         if names.is_empty() {
-            return problem(line, format!("{column} names no column. Write it as {column}.id"));
+            return problem(line, tr!("%{column} names no column. Write it as %{column}.id", column));
         }
         table_path(names, line).map(|table| WrittenEnd { table, columns: vec![column] })
     }
@@ -779,7 +788,7 @@ impl Parser<'_> {
         } else if self.take_sign('-') {
             OperatorSign::OneToOne
         } else {
-            return self.unexpected("one of > < - <>");
+            return self.unexpected(&tr!("one of > < - <>"));
         };
         Ok(Operator { sign, is_left_optional, is_right_optional: self.take_sign('?') })
     }
@@ -802,16 +811,16 @@ impl Parser<'_> {
             let key = self.plain_words();
             if key.is_empty() {
                 if *self.kind() == Kind::End {
-                    return problem(block_line, "These settings are not closed with ]");
+                    return problem(block_line, tr!("These settings are not closed with ]"));
                 }
-                return self.unexpected("a setting");
+                return self.unexpected(&tr!("a setting"));
             }
             let key = key.to_lowercase();
             let value = if self.take_sign(':') { self.setting_value(&key)? } else { SettingValue::None };
             settings.push(Setting { line, key, value });
             self.skip_new_lines();
             if !self.take_sign(',') && !self.is_sign(']') {
-                return self.unexpected(", or ] after a setting");
+                return self.unexpected(&tr!(", or ] after a setting"));
             }
         }
     }
@@ -852,20 +861,20 @@ impl Parser<'_> {
             Kind::Number(number) => SettingValue::Plain(format!("{sign}{number}")),
             Kind::Color(color) => SettingValue::Plain(color.clone()),
             Kind::Word(_) | Kind::Quoted(_) => return Ok(SettingValue::Plain(self.plain_words())),
-            _ => return self.unexpected("a value"),
+            _ => return self.unexpected(&tr!("a value")),
         };
         self.advance();
         Ok(value)
     }
 
     fn unknown_setting(&mut self, setting: &Setting) {
-        self.notice(setting.line, format!("The setting {} is not used", setting.key));
+        self.notice(setting.line, tr!("The setting %{key} is not used", key = setting.key));
     }
 }
 
 fn table_path(names: Vec<String>, line: usize) -> Read<Path> {
     if names.len() > 2 {
-        return problem(line, "A column is written as schema.table.column");
+        return problem(line, tr!("A column is written as schema.table.column"));
     }
     Ok(names)
 }
@@ -879,7 +888,7 @@ fn plain_default(value: String, line: usize) -> Read<DefaultValue> {
     // A value of an enum, written as status.active.
     match value.rsplit_once('.') {
         Some((_, value)) => Ok(DefaultValue::Text(value.to_owned())),
-        None => problem(line, format!("Put {value} in quotes, or in backticks if it is an expression")),
+        None => problem(line, tr!("Put %{value} in quotes, or in backticks if it is an expression", value)),
     }
 }
 
@@ -918,7 +927,7 @@ fn resolve(written: Written) -> Read<Reading> {
         known_as.extend(table.alias.iter().map(|alias| vec![alias.clone()]));
         for path in known_as {
             if names.insert(path.clone(), index).is_some_and(|other| other != index) {
-                return problem(line, format!("There are two tables called {}", path.join(".")));
+                return problem(line, tr!("There are two tables called %{path}", path = path.join(".")));
             }
         }
         design.tables.push(table);
@@ -932,7 +941,8 @@ fn resolve(written: Written) -> Read<Reading> {
         let (from, to) = (&relation.from, &relation.to);
         let ends = (from.table.clone(), from.columns.clone(), to.table.clone(), to.columns.clone());
         if !known_ends.insert(ends) {
-            let message = format!("{} and {} already have this relation", from.table, to.table);
+            let message =
+                tr!("%{from} and %{to} already have this relation", from = from.table, to = to.table);
             return problem(line, message);
         }
         design.relations.push(relation);
@@ -940,7 +950,7 @@ fn resolve(written: Written) -> Read<Reading> {
     for (mut group, members) in written.groups {
         for (path, line) in members {
             let Some(index) = names.get(&path) else {
-                return problem(line, format!("There is no table called {}", path.join(".")));
+                return problem(line, tr!("There is no table called %{path}", path = path.join(".")));
             };
             group.tables.push(design.tables[*index].name.clone());
         }
@@ -977,21 +987,25 @@ fn resolve_table(
         match part {
             BodyPart::Column(column) => {
                 if !own_names.insert(column.column.name.clone()) {
-                    let message = format!("{} has two columns called {}", table.name, column.column.name);
+                    let message = tr!(
+                        "%{table} has two columns called %{column}",
+                        table = table.name,
+                        column = column.column.name
+                    );
                     return problem(column.line, message);
                 }
                 put_column(&mut columns, column);
             }
             BodyPart::Partial(name, line) => {
                 let Some(partial) = partials.get(&name) else {
-                    return problem(line, format!("There is no partial called {name}"));
+                    return problem(line, tr!("There is no partial called %{name}", name));
                 };
                 for part in &partial.body {
                     match part {
                         BodyPart::Column(column) if own_names.contains(&column.column.name) => {}
                         BodyPart::Column(column) => put_column(&mut columns, column.clone()),
                         BodyPart::Partial(_, line) => {
-                            return problem(*line, "A partial cannot use another partial");
+                            return problem(*line, tr!("A partial cannot use another partial"));
                         }
                     }
                 }
@@ -1045,7 +1059,10 @@ fn resolve_table(
         IndexValue::Expression(_) => None,
     });
     if let Some(missing) = table.primary_key.iter().chain(indexed).find(|name| table.column(name).is_none()) {
-        return problem(written.line, format!("{} has an index on {missing}, which it lacks", table.name));
+        return problem(
+            written.line,
+            tr!("%{table} has an index on %{missing}, which it lacks", table = table.name, missing),
+        );
     }
     Ok(table)
 }
@@ -1065,18 +1082,21 @@ fn resolve_relation(
     let line = written.line;
     let end = |end: WrittenEnd, is_optional: bool| {
         let Some(index) = names.get(&end.table) else {
-            return problem(line, format!("There is no table called {}", end.table.join(".")));
+            return problem(line, tr!("There is no table called %{table}", table = end.table.join(".")));
         };
         let table = &design.tables[*index];
         if let Some(missing) = end.columns.iter().find(|name| table.column(name).is_none()) {
-            return problem(line, format!("{} has no column called {missing}", table.name));
+            return problem(
+                line,
+                tr!("%{table} has no column called %{missing}", table = table.name, missing),
+            );
         }
         Ok(End { table: table.name.clone(), columns: end.columns, is_optional })
     };
     let left = end(written.left, written.operator.is_left_optional)?;
     let right = end(written.right, written.operator.is_right_optional)?;
     if left.columns.len() != right.columns.len() {
-        return problem(line, "Both ends of a relation need the same number of columns");
+        return problem(line, tr!("Both ends of a relation need the same number of columns"));
     }
     let (from, to, kind) = match written.operator.sign {
         OperatorSign::ManyToOne => (left, right, RelationKind::ManyToOne),

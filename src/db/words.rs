@@ -9,10 +9,11 @@ pub struct Words {
 }
 
 impl Words {
-    pub const ROWS: Self = Self { one: "row", many: "rows" };
+    pub const ROWS: Self = Self { one: phrase!("row"), many: phrase!("rows") };
 
-    pub fn for_count(self, count: u64) -> &'static str {
-        if count == 1 { self.one } else { self.many }
+    /// In the language of the window. The fields are English.
+    pub fn for_count(self, count: u64) -> String {
+        tr!(if count == 1 { self.one } else { self.many })
     }
 
     /// With "a" or "an" before it.
@@ -25,25 +26,31 @@ impl Words {
 impl Engine {
     pub fn rows_are_called(self) -> Words {
         match self {
-            Self::Redis => Words { one: "key", many: "keys" },
-            Self::MongoDb | Self::Elasticsearch => Words { one: "document", many: "documents" },
-            Self::Qdrant => Words { one: "point", many: "points" },
+            Self::Redis => Words { one: phrase!("key"), many: phrase!("keys") },
+            Self::MongoDb | Self::Elasticsearch => {
+                Words { one: phrase!("document"), many: phrase!("documents") }
+            }
+            Self::Qdrant => Words { one: phrase!("point"), many: phrase!("points") },
             _ => Words::ROWS,
         }
     }
 
     pub fn tables_are_called(self) -> Words {
         match self {
-            Self::MongoDb | Self::Qdrant => Words { one: "collection", many: "collections" },
-            Self::Elasticsearch => Words { one: "index", many: "indexes" },
-            _ => Words { one: "table", many: "tables" },
+            Self::MongoDb | Self::Qdrant => {
+                Words { one: phrase!("collection"), many: phrase!("collections") }
+            }
+            Self::Elasticsearch => Words { one: phrase!("index"), many: phrase!("indexes") },
+            _ => Words { one: phrase!("table"), many: phrase!("tables") },
         }
     }
 
     pub fn columns_are_called(self) -> Words {
         match self {
-            Self::MongoDb | Self::Qdrant | Self::Elasticsearch => Words { one: "field", many: "fields" },
-            _ => Words { one: "column", many: "columns" },
+            Self::MongoDb | Self::Qdrant | Self::Elasticsearch => {
+                Words { one: phrase!("field"), many: phrase!("fields") }
+            }
+            _ => Words { one: phrase!("column"), many: phrase!("columns") },
         }
     }
 }

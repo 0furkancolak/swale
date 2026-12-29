@@ -119,7 +119,7 @@ impl ChangesView {
     pub fn statements(&self) -> Result<Vec<String>, String> {
         let State::Compared(compared) = &self.state else { return Err(String::new()) };
         if !compared.difference.questions.is_empty() {
-            return Err("Answer the questions about names first.".into());
+            return Err(tr!("Answer the questions about names first."));
         }
         compared.difference.sql(&compared.is_chosen).map_err(|error| format!("{error:#}"))
     }
@@ -163,7 +163,7 @@ impl ChangesView {
             undo,
             author,
             outlook: Outlook::CannotBeUndone(Loss {
-                reason: "Swale cannot undo a change of the structure yet.".into(),
+                reason: tr!("Swale cannot undo a change of the structure yet."),
                 lost: self.chosen_losses(),
                 needs_room: false,
             }),
@@ -186,9 +186,9 @@ impl ChangesView {
                 view.is_running = false;
                 view.error = changed.err().map(|error| {
                     let rest = if view.dialect.changes_structure_in_a_transaction() {
-                        "Nothing was changed."
+                        tr!("Nothing was changed.")
                     } else {
-                        "What ran before it stays. The steps below are what is left."
+                        tr!("What ran before it stays. The steps below are what is left.")
                     };
                     format!("{error:#}. {rest}")
                 });
@@ -203,15 +203,15 @@ impl ChangesView {
     }
 
     fn ask_for_database(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let field = cx.new(|cx| InputState::new(window, cx).placeholder("Name of the new database"));
+        let field = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Name of the new database")));
         let view = cx.entity().downgrade();
         field.focus_handle(cx).focus(window, cx);
         window.open_dialog(cx, move |dialog, _, _| {
             let (view, typed) = (view.clone(), field.clone());
             dialog
-                .title("New database")
+                .title(tr!("New database"))
                 .w(px(420.))
-                .child(Input::new(&field).id("database-name").aria_label("Name"))
+                .child(Input::new(&field).id("database-name").aria_label(tr!("Name")))
                 // This only opens the review.
                 .on_ok(move |_, window, cx| {
                     let name = typed.read(cx).value().trim().to_owned();
@@ -235,7 +235,7 @@ impl ChangesView {
             table: None,
             undo: Undo::Stays,
             author: Author::Person,
-            outlook: Outlook::lost("Swale cannot take back a new database, only drop it."),
+            outlook: Outlook::lost(tr!("Swale cannot take back a new database, only drop it.")),
             more: None,
         };
         let view = cx.entity().downgrade();
@@ -255,7 +255,7 @@ impl ChangesView {
             async move {
                 server.run_and_change(approval, 1).await?;
                 let opened = connection.open(&name).await;
-                opened.with_context(|| format!("{name} was made, but it does not open"))
+                opened.with_context(|| said!("%{name} was made, but it does not open", name))
             }
         });
         cx.spawn(async move |view, cx| {
@@ -284,9 +284,9 @@ impl ChangesView {
 
     fn render_strip(&self, statements: Option<String>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let note = if self.dialect.changes_structure_in_a_transaction() {
-            "Runs as one transaction: all of it, or nothing."
+            tr!("Runs as one transaction: all of it, or nothing.")
         } else {
-            "This engine commits each statement by itself. If one fails, those before it stay."
+            tr!("This engine commits each statement by itself. If one fails, those before it stay.")
         };
         let view = cx.entity().downgrade();
         let current = self.dialect;
@@ -307,7 +307,8 @@ impl ChangesView {
                 })
             })
         });
-        let copy = Button::new("copy-sql").ghost().small().label("Copy SQL").disabled(statements.is_none());
+        let copy =
+            Button::new("copy-sql").ghost().small().label(tr!("Copy SQL")).disabled(statements.is_none());
         let has_statements = statements.is_some();
         let copy = copy.on_click(move |_, _, cx| {
             if let Some(statements) = &statements {
@@ -322,12 +323,12 @@ impl ChangesView {
             Button::new("new-database")
                 .ghost()
                 .small()
-                .label("New database…")
+                .label(tr!("New database…"))
                 .disabled(is_busy)
                 .on_click(cx.listener(|view, _, window, cx| view.ask_for_database(window, cx)))
         });
         let review = self.server.is_some().then(|| {
-            let button = Button::new("review-changes").primary().small().label("Review and run…");
+            let button = Button::new("review-changes").primary().small().label(tr!("Review and run…"));
             button
                 .loading(self.is_running)
                 .disabled(is_busy || !has_statements)
@@ -353,7 +354,7 @@ impl ChangesView {
             Rename::Table { from, to } => (from.to_string(), to.to_string()),
             Rename::Column { table, from, to } => (format!("{table}.{from}"), to.clone()),
         };
-        let button = |id: &'static str, label: &'static str, is_same: bool| {
+        let button = |id: &'static str, label: String, is_same: bool| {
             let question = question.clone();
             Button::new((id, position))
                 .outline()
@@ -367,10 +368,10 @@ impl ChangesView {
             .gap_2()
             .border_b_1()
             .border_color(cx.theme().border)
-            .child(format!("Is {to} the new name of {from}?"))
-            .child(h_flex().gap_2().child(button("renamed", "Yes, rename it", true)).child(button(
+            .child(tr!("Is %{to} the new name of %{from}?", to, from))
+            .child(h_flex().gap_2().child(button("renamed", tr!("Yes, rename it"), true)).child(button(
                 "not-renamed",
-                "No, they are different",
+                tr!("No, they are different"),
                 false,
             )))
     }
@@ -412,8 +413,12 @@ impl ChangesView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if compared.difference.is_empty() {
-            return message("Nothing to change", "The database already looks like this design.", cx)
-                .into_any_element();
+            return message(
+                tr!("Nothing to change"),
+                tr!("The database already looks like this design."),
+                cx,
+            )
+            .into_any_element();
         }
         let questions = compared.difference.questions.iter().enumerate();
         let questions: Vec<_> =
@@ -434,7 +439,9 @@ impl ChangesView {
             .child(v_flex().py_2().children(steps))
             .children(notices);
         let text = match statements {
-            Ok(statements) if statements.is_empty() => div().text_color(muted).child("Nothing is ticked."),
+            Ok(statements) if statements.is_empty() => {
+                div().text_color(muted).child(tr!("Nothing is ticked."))
+            }
             Ok(statements) => div().child(sql(script(statements).into(), cx)),
             Err(reason) => div().text_color(muted).child(reason.clone()),
         };
@@ -466,8 +473,9 @@ async fn compare_with(
         Some(server) => {
             let database = read_database(server).await?;
             let engine = server.engine().label();
-            let dialect =
-                database.dialect.with_context(|| format!("Swale cannot write tables for {engine} yet"))?;
+            let dialect = database
+                .dialect
+                .with_context(|| said!("Swale cannot write tables for %{engine} yet", engine))?;
             (database.design, database.notices, dialect)
         }
     };
@@ -493,7 +501,7 @@ impl Render for ChangesView {
             State::Comparing { .. } => {
                 h_flex().size_full().justify_center().child(Spinner::new()).into_any_element()
             }
-            State::Failed(error) => message("The design cannot be compared", error.clone(), cx)
+            State::Failed(error) => message(tr!("The design cannot be compared"), error.clone(), cx)
                 .child(retry_button(cx.listener(|view, _, _, cx| view.compare(cx))))
                 .into_any_element(),
             State::Compared(compared) => self.render_compared(compared, &statements, cx),

@@ -62,10 +62,10 @@ pub async fn nearest_rows(
     distance: Distance,
     max_rows: usize,
 ) -> Result<QueryResult> {
-    let schema =
-        pgvector_schema(vector).with_context(|| format!("{} is not a vector column", vector.name))?;
+    let schema = pgvector_schema(vector)
+        .with_context(|| said!("%{vector} is not a vector column", vector = vector.name))?;
     if table.key.is_empty() || table.key.len() != key.len() {
-        bail!("Similar rows need a table with a primary key");
+        bail!(said!("Similar rows need a table with a primary key"));
     }
     let from =
         format!("{}.{}", quote_identifier(&table.relation.schema), quote_identifier(&table.relation.name));
@@ -74,8 +74,8 @@ pub async fn nearest_rows(
 
     // Comparing with a missing row or an empty vector would order nothing and still return rows.
     let found = server.run(&format!("SELECT {column}::text FROM {from} AS t WHERE {is_the_row}"), 1).await?;
-    let row = found.rows.into_iter().next().context("This row no longer exists")?;
-    let target = row.into_iter().flatten().next().context("This row has no vector to compare")?;
+    let row = found.rows.into_iter().next().context(said!("This row no longer exists"))?;
+    let target = row.into_iter().flatten().next().context(said!("This row has no vector to compare"))?;
 
     let target = format!("{}::{}", quote_literal(&target), vector.data_type);
     let score = format!("{column} OPERATOR({schema}{}) {target}", distance.operator());

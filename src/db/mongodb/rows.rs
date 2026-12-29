@@ -22,26 +22,26 @@ const ID_TYPES: [&str; 4] = ["objectId", "string", "int", "long"];
 impl MongoDb {
     pub fn access(&self, table: &Table) -> Result<Access> {
         let Some(id) = table.key.first() else {
-            return Ok(Access::ReadOnly(
-                "This is a view or a time series. Its documents are changed where they are stored.".into(),
-            ));
+            return Ok(Access::ReadOnly(tr!(
+                "This is a view or a time series. Its documents are changed where they are stored."
+            )));
         };
         if !ID_TYPES.contains(&id.data_type.as_str()) {
-            return Ok(Access::ReadOnly(format!(
-                "Swale edits documents whose ids all have one of the types {}.",
-                ID_TYPES.join(", ")
+            return Ok(Access::ReadOnly(tr!(
+                "Swale edits documents whose ids all have one of the types %{types}.",
+                types = ID_TYPES.join(", ")
             )));
         }
         let rules = table.columns.iter().map(|column| {
             // A dot leads into a nested document, and a dollar starts an operator.
             let is_path = column.name.is_empty() || column.name.contains('.') || column.name.starts_with('$');
             let locked = match (column.name.as_str(), column.data_type.as_str()) {
-                (ID, _) => Some("The id of a document never changes.".to_owned()),
-                (OTHER_FIELDS, _) => Some("Edit these fields in a program for documents.".to_owned()),
-                _ if is_path => Some("The server cannot set a field with this name.".to_owned()),
+                (ID, _) => Some(tr!("The id of a document never changes.")),
+                (OTHER_FIELDS, _) => Some(tr!("Edit these fields in a program for documents.")),
+                _ if is_path => Some(tr!("The server cannot set a field with this name.")),
                 (_, data_type) if EDITED_TYPES.contains(&data_type) => None,
-                (_, "") => Some("No document shows which type this field has.".to_owned()),
-                (_, data_type) => Some(format!("Swale cannot edit a field of the type {data_type}.")),
+                (_, "") => Some(tr!("No document shows which type this field has.")),
+                (_, data_type) => Some(tr!("Swale cannot edit a field of the type %{data_type}.", data_type)),
             };
             let choices = match column.data_type.as_str() {
                 "bool" => vec!["true".to_owned(), "false".to_owned()],
@@ -54,7 +54,8 @@ impl MongoDb {
     }
 
     pub async fn whole_value(&self, table: &Table, key: &[String], column: usize) -> Result<Option<String>> {
-        let mut document = self.document(table, key).await?.context("This document no longer exists")?;
+        let mut document =
+            self.document(table, key).await?.context(said!("This document no longer exists"))?;
         let value = read_value(document.remove(&table.columns[column].name).unwrap_or(Bson::Null));
         edit::refuse_too_long(value.as_deref())?;
         Ok(value)
@@ -67,8 +68,9 @@ impl MongoDb {
             let row = stored_row(change)?;
             let name = edit::name_of(table, change);
             let now = self.document(table, &row.key).await.with_context(|| name.clone())?;
-            let now =
-                now.with_context(|| format!("{name} no longer exists on the server, so nothing was saved"))?;
+            let now = now.with_context(|| {
+                said!("%{name} no longer exists on the server, so nothing was saved", name)
+            })?;
             refuse_changed_document(table, change, &now)?;
             compared.push(now);
         }
@@ -77,7 +79,12 @@ impl MongoDb {
             let saved = self.save_document(table, change, before).await;
             saved.with_context(|| {
                 let name = edit::name_of(table, change);
-                format!("{name}, with {} of {} changes saved before it", stored.len(), changes.len())
+                tr!(
+                    "%{name}, with %{done} of %{total} changes saved before it",
+                    name,
+                    done = stored.len(),
+                    total = changes.len()
+                )
             })?;
             stored.push(None);
         }
@@ -99,16 +106,16 @@ impl MongoDb {
         // A refused change is part of an answer that counts as a success.
         if let Some(refusal) = answer.get_array("writeErrors").ok().and_then(|errors| errors.first()) {
             let reason = refusal.as_document().and_then(|refusal| refusal.get_str("errmsg").ok());
-            bail!("{}", reason.unwrap_or("The server refused the change"));
+            bail!("{}", reason.map_or_else(|| tr!("The server refused the change"), str::to_owned));
         }
         if let Ok(problem) = answer.get_document("writeConcernError") {
-            bail!(
-                "The change was made, but not copied to the other servers: {}",
-                problem.get_str("errmsg").unwrap_or_default()
-            );
+            bail!(said!(
+                "The change was made, but not copied to the other servers: %{reason}",
+                reason = problem.get_str("errmsg").unwrap_or_default()
+            ));
         }
         if answer.get("n") != Some(&Bson::Int32(1)) {
-            bail!("The document was changed on the server meanwhile");
+            bail!(said!("The document was changed on the server meanwhile"));
         }
         Ok(())
     }
@@ -129,7 +136,7 @@ impl MongoDb {
         })
         .await?;
         if found.len() > 1 {
-            bail!("Two documents have ids that look the same, so neither is opened here");
+            bail!(said!("Two documents have ids that look the same, so neither is opened here"));
         }
         Ok(found.pop())
     }
@@ -156,8 +163,13 @@ fn command(table: &Table, change: &Change, before: Option<&Document>) -> Result<
     for cell in cells {
         let column = &table.columns[cell.column];
         let value = match &cell.value {
-            Some(text) => parse_value(&column.data_type, text)
-                .with_context(|| format!("{} takes a value of the type {}", column.name, column.data_type))?,
+            Some(text) => parse_value(&column.data_type, text).with_context(|| {
+                said!(
+                    "%{column} takes a value of the type %{data_type}",
+                    column = column.name,
+                    data_type = column.data_type
+                )
+            })?,
             None => Bson::Null,
         };
         fields.insert(&column.name, value);
@@ -168,16 +180,19 @@ fn command(table: &Table, change: &Change, before: Option<&Document>) -> Result<
 fn stored_row(change: &Change) -> Result<&StoredRow> {
     match change {
         Change::Update { row, .. } | Change::Delete { row } => Ok(row),
-        Change::Insert { .. } => bail!("Swale cannot add documents here. Use insert in the query screen"),
+        Change::Insert { .. } => {
+            bail!(said!("Swale cannot add documents here. Use insert in the query screen"))
+        }
     }
 }
 
 fn id_of(table: &Table, key: &[String]) -> Result<Bson> {
     let (Some(column), Some(text)) = (table.key.first(), key.first()) else {
-        bail!("This document has no id");
+        bail!(said!("This document has no id"));
     };
-    parse_value(&column.data_type, text)
-        .with_context(|| format!("The id {text} is not of the type {}", column.data_type))
+    parse_value(&column.data_type, text).with_context(|| {
+        said!("The id %{text} is not of the type %{data_type}", text, data_type = column.data_type)
+    })
 }
 
 /// The opposite of `read_value` for the types that can be edited.
@@ -192,7 +207,7 @@ fn parse_value(data_type: &str, text: &str) -> Result<Bson> {
         "bool" => Bson::Boolean(trimmed.parse()?),
         "date" => Bson::DateTime(bson::DateTime::parse_rfc3339_str(trimmed)?),
         "objectId" => Bson::ObjectId(ObjectId::parse_str(trimmed)?),
-        other => bail!("Swale cannot edit a value of the type {other}"),
+        other => bail!(said!("Swale cannot edit a value of the type %{other}", other)),
     })
 }
 
@@ -209,17 +224,30 @@ fn refuse_changed_document(table: &Table, change: &Change, now: &Document) -> Re
         let type_now = super::type_name(value);
         // Only the first documents decide the type of a column.
         if type_now != "null" && type_now != column.data_type {
-            bail!("{name} has a value of the type {type_now} in {}, so nothing was saved", column.name);
+            bail!(said!(
+                "%{name} has a value of the type %{type_now} in %{column}, so nothing was saved",
+                name,
+                type_now,
+                column = column.name
+            ));
         }
         if read_value(value.clone()) != cell.original {
-            bail!("{} of {name} was changed on the server meanwhile, so nothing was saved", column.name);
+            bail!(said!(
+                "%{column} of %{name} was changed on the server meanwhile, so nothing was saved",
+                column = column.name,
+                name
+            ));
         }
     }
     let shown = preview(table, &mut now.clone());
     for (index, column) in table.columns.iter().enumerate() {
         if edited.iter().all(|cell| cell.column != index) && shown[index] != stored_row(change)?.cells[index]
         {
-            bail!("{} of {name} was changed on the server meanwhile, so nothing was saved", column.name);
+            bail!(said!(
+                "%{column} of %{name} was changed on the server meanwhile, so nothing was saved",
+                column = column.name,
+                name
+            ));
         }
     }
     Ok(())

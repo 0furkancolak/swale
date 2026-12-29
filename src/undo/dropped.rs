@@ -255,7 +255,7 @@ impl<'a> Tools<'a> {
                 arguments.extend(["--binary-mode", "--default-character-set=utf8mb4"].map(str::to_owned));
                 arguments.push(format!("--database={schema}"));
             }
-            _ => bail!("Swale cannot bring this back"),
+            _ => bail!(said!("Swale cannot bring this back")),
         }
         self.read_record(store, id, arguments).await
     }
@@ -280,7 +280,7 @@ impl<'a> Tools<'a> {
                 last.drain(..last.len().saturating_sub(200));
             }
         });
-        ensure!(has_end.await??, "The copy has no end");
+        ensure!(has_end.await??, said!("The copy has no end"));
         Ok(())
     }
 
@@ -294,7 +294,7 @@ impl<'a> Tools<'a> {
 /// The part of a record behind its first line.
 fn open_backup(store: &Store, id: &str) -> Result<super::store::Reader> {
     let mut backup = store.read(id)?;
-    backup.line::<Header>()?.context("The record of this change is empty")?;
+    backup.line::<Header>()?.context(said!("The record of this change is empty"))?;
     Ok(backup)
 }
 
@@ -315,7 +315,7 @@ fn not_copied(error: anyhow::Error) -> anyhow::Error {
     if error.is::<CannotBeKept>() {
         return error;
     }
-    CannotBeKept::because(format!("The copy failed: {error:#}")).into()
+    CannotBeKept::because(tr!("The copy failed: %{error}", error = format!("{error:#}"))).into()
 }
 
 fn text(engine: Engine, text: &str) -> String {
@@ -410,7 +410,7 @@ impl Object {
                 text(engine, schema),
                 text(engine, name)
             ),
-            _ => bail!("Swale cannot look for this in {}", engine.label()),
+            _ => bail!(said!("Swale cannot look for this in %{engine}", engine = engine.label())),
         };
         Ok(!session.rows(&question).await?.is_empty())
     }
@@ -433,9 +433,9 @@ impl Target {
             (DropStatement::Table(written), Engine::MySql) => mysql_table(session, written).await,
             (DropStatement::Schema { name, .. }, Engine::Postgres) => postgres_schema(session, name).await,
             (DropStatement::Database(name), Engine::Postgres) => postgres_database(session, name).await,
-            _ => bail!(CannotBeKept::because(format!(
-                "Swale cannot bring back a deleted database in {} yet.",
-                engine.label()
+            _ => bail!(CannotBeKept::because(tr!(
+                "Swale cannot bring back a deleted database in %{engine} yet.",
+                engine = engine.label()
             ))),
         }
     }
@@ -444,13 +444,13 @@ impl Target {
 /// The first cell of an answer is why the object cannot be kept, or empty, and the second its size.
 fn read_target(object: Object, answer: Option<crate::db::Row>, lost: &str) -> Result<Target> {
     let name = object.name().to_owned();
-    let answer = answer.with_context(|| CannotBeKept::because(format!("{name} no longer exists.")))?;
+    let answer = answer.with_context(|| CannotBeKept::because(tr!("%{name} no longer exists.", name)))?;
     let cell = |index: usize| answer.get(index).and_then(Option::as_deref).unwrap_or_default();
     if !cell(0).is_empty() {
-        bail!(CannotBeKept::because(format!("{name} {}", cell(0))));
+        bail!(CannotBeKept::because(format!("{name} {}", tr!(cell(0)))));
     }
-    let bytes = cell(1).parse().context("The server did not tell a size")?;
-    Ok(Target { object, bytes, lost: format!("{lost} {name}, {}", size(bytes)) })
+    let bytes = cell(1).parse().context(said!("The server did not tell a size"))?;
+    Ok(Target { object, bytes, lost: format!("{} {name}, {}", tr!(lost), size(bytes)) })
 }
 
 async fn postgres_table(session: &mut impl SqlSession, written: &str) -> Result<Target> {
@@ -472,7 +472,7 @@ async fn postgres_table(session: &mut impl SqlSession, written: &str) -> Result<
         text(Engine::Postgres, &name)
     );
     let answer = session.rows(&question).await?.pop();
-    read_target(Object::Table { schema, name }, answer, "The table")
+    read_target(Object::Table { schema, name }, answer, phrase!("The table"))
 }
 
 async fn mysql_table(session: &mut impl SqlSession, written: &str) -> Result<Target> {
@@ -494,7 +494,7 @@ async fn mysql_table(session: &mut impl SqlSession, written: &str) -> Result<Tar
         text(Engine::MySql, &name)
     );
     let answer = session.rows(&question).await?.pop();
-    read_target(Object::Table { schema, name }, answer, "The table")
+    read_target(Object::Table { schema, name }, answer, phrase!("The table"))
 }
 
 async fn postgres_schema(session: &mut impl SqlSession, name: &str) -> Result<Target> {
@@ -518,7 +518,7 @@ async fn postgres_schema(session: &mut impl SqlSession, name: &str) -> Result<Ta
         text(Engine::Postgres, name)
     );
     let answer = session.rows(&question).await?.pop();
-    read_target(Object::Schema { name: name.to_owned() }, answer, "Everything in the schema")
+    read_target(Object::Schema { name: name.to_owned() }, answer, phrase!("Everything in the schema"))
 }
 
 /// Marks of all definitions of a database: first of those in the schema, then of the others. A mark changes with
@@ -597,7 +597,7 @@ struct Definitions {
 }
 
 fn read_definitions(rows: Vec<crate::db::Row>) -> Result<Definitions> {
-    let row = rows.into_iter().next().context("The server did not describe the schema")?;
+    let row = rows.into_iter().next().context(said!("The server did not describe the schema"))?;
     let mut cells = row.into_iter().map(Option::unwrap_or_default);
     Ok(Definitions { inside: cells.next().unwrap_or_default(), outside: cells.next().unwrap_or_default() })
 }
@@ -616,7 +616,7 @@ async fn postgres_database(session: &mut impl SqlSession, name: &str) -> Result<
         text(Engine::Postgres, name)
     );
     let answer = session.rows(&question).await?.pop();
-    read_target(Object::Database { name: name.to_owned() }, answer, "The database")
+    read_target(Object::Database { name: name.to_owned() }, answer, phrase!("The database"))
 }
 
 /// What the review can promise. Only reads.
@@ -634,14 +634,18 @@ pub async fn outlook(
     let room = store.room()?;
     // Indexes are not copied and the rest is compressed. The writer counts again.
     if target.bytes / 4 > room {
-        let reason = format!("It is {}, and there is room for {}.", size(target.bytes), size(room));
+        let reason = tr!(
+            "It is %{bytes}, and there is room for %{room}.",
+            bytes = size(target.bytes),
+            room = size(room)
+        );
         return Ok(Outlook::CannotBeUndone(Loss { reason, lost: vec![target.lost], needs_room: true }));
     }
     let mut notes = Vec::new();
     if session.dialect().engine() == Engine::MySql || target.object.is_database() {
-        notes.push(format!(
-            "{} is copied before it is deleted, and nobody can use it meanwhile.",
-            target.object.name()
+        notes.push(tr!(
+            "%{object} is copied before it is deleted, and nobody can use it meanwhile.",
+            object = target.object.name()
         ));
     }
     Ok(Outlook::kept(notes))
@@ -735,20 +739,23 @@ async fn drop_schema<'a>(
     let before = read_definitions(session.rows(&question).await?)?;
     let definition = tools.definition(&object).await?;
     let dropped = DroppedObject { object: object.clone(), hidden_name: None, definition };
-    let begun = keeping.object_record(Structure::Dropped(dropped))?.context("Nothing is kept")?;
+    let begun = keeping.object_record(Structure::Dropped(dropped))?.context(said!("Nothing is kept"))?;
     let record = tools.back_up(&object, begun).await?;
     session.execute(&statement).await?;
     // Nobody can put anything into the schema from here on. What others see is how it was until now, so this finds
     // whatever came after the copy was begun. Rolling back leaves it there.
     let seen_by_others = read_definitions(tools.server.run(&question, 1).await?.rows)?;
     if seen_by_others.inside != before.inside {
-        bail!(CannotBeKept::because(format!("{} was changed while Swale copied it.", object.name())));
+        bail!(CannotBeKept::because(tr!(
+            "%{object} was changed while Swale copied it.",
+            object = object.name()
+        )));
     }
     let after = read_definitions(session.rows(&question).await?)?;
     if after.outside != before.outside {
-        bail!(CannotBeKept::because(format!(
-            "Something outside {} depends on it, and would not come back.",
-            object.name()
+        bail!(CannotBeKept::because(tr!(
+            "Something outside %{object} depends on it, and would not come back.",
+            object = object.name()
         )));
     }
     keeping.finish_record(Some(record), undoes)
@@ -805,7 +812,7 @@ async fn hide_and_drop(
     }
     let dropped = DroppedObject { object: object.clone(), hidden_name: Some(hidden_name), definition };
     let copied = async {
-        let begun = keeping.object_record(Structure::Dropped(dropped))?.context("Nothing is kept")?;
+        let begun = keeping.object_record(Structure::Dropped(dropped))?.context(said!("Nothing is kept"))?;
         let record = tools.back_up(&hidden, begun).await?;
         let proof = keeping.finish_record(Some(record), undoes)?;
         tools.check_backup(store, keeping.id()).await.map_err(not_copied)?;
@@ -837,12 +844,8 @@ async fn give_back(
             error
         }
         // It is gone after all, and the copy is complete.
-        Ok(false) => error.context("Swale lost the answer of the server. Look at the list of changes"),
-        Err(second) => error.context(format!(
-            "{} is called {} for now, and gets its name back when the changes are listed again ({second:#})",
-            object.name(),
-            hidden.name()
-        )),
+        Ok(false) => error.context(said!("Swale lost the answer of the server. Look at the list of changes")),
+        Err(second) => error.context(said!("%{object} is called %{hidden} for now, and gets its name back when the changes are listed again (%{second})", object = object.name(), hidden = hidden.name(), second = format!("{second:#}"))),
     }
 }
 
@@ -878,13 +881,19 @@ pub(super) async fn settle(
 async fn show_create(session: &mut impl SqlSession, object: &Object) -> Result<String> {
     let question = format!("SHOW CREATE TABLE {}", object.quoted(session.dialect()));
     let answer = session.rows(&question).await?.pop();
-    answer.and_then(|row| row.into_iter().nth(1).flatten()).context("The server does not describe this table")
+    answer
+        .and_then(|row| row.into_iter().nth(1).flatten())
+        .context(said!("The server does not describe this table"))
 }
 
 /// The name is free, or this fails with `OtherShape`.
 pub(super) async fn check_name(session: &mut impl SqlSession, object: &Object) -> Result<()> {
     if object.exists(session).await? {
-        bail!(OtherShape(format!("There is another {} called {} now.", object.kind(), object.name())));
+        bail!(OtherShape(tr!(
+            "There is another %{kind} called %{object} now.",
+            kind = tr!(object.kind()),
+            object = object.name()
+        )));
     }
     Ok(())
 }
@@ -892,7 +901,7 @@ pub(super) async fn check_name(session: &mut impl SqlSession, object: &Object) -
 /// What came back has to be there still.
 pub(super) async fn check_present(session: &mut impl SqlSession, object: &Object) -> Result<()> {
     if !object.exists(session).await? {
-        bail!(OtherShape(format!("{} is gone.", object.name())));
+        bail!(OtherShape(tr!("%{object} is gone.", object = object.name())));
     }
     Ok(())
 }
@@ -930,7 +939,7 @@ pub(super) async fn go(
     keeping: &Keeping<'_>,
 ) -> Result<()> {
     let sent = preview(session.dialect(), way.structure, way.new_name);
-    ensure!(sent.digest == approved.digest, CHANGED_MEANWHILE);
+    ensure!(sent.digest == approved.digest, said!(CHANGED_MEANWHILE));
     let undoes = [way.id.to_owned()];
     let dropped = match way.structure {
         Structure::Dropped(dropped) => dropped,
@@ -942,7 +951,7 @@ pub(super) async fn go(
             };
             return keep_and_drop(session, way.store, &statement, tools, keeping, &undoes).await;
         }
-        _ => bail!("This change is not about a whole table or database"),
+        _ => bail!(said!("This change is not about a whole table or database")),
     };
     let object = way.new_name.map_or_else(|| dropped.object.clone(), |name| dropped.object.called(name));
     check_name(session, &object).await?;
@@ -951,12 +960,16 @@ pub(super) async fn go(
         && hidden.exists(session).await?
     {
         let (name, unfinished) = (object.name(), hidden.name());
-        bail!("An earlier try left {unfinished}, an unfinished copy of {name}. Delete it, then try again");
+        bail!(said!(
+            "An earlier try left %{unfinished}, an unfinished copy of %{name}. Delete it, then try again",
+            unfinished,
+            name
+        ));
     }
     let record = keeping.object_record(Structure::Added(object.clone()))?;
     let proof = keeping.finish_record(record, &undoes)?;
     let came_back = async {
-        tools.restore(way.store, way.id, &object).await.context("It could not come back")?;
+        tools.restore(way.store, way.id, &object).await.context(said!("It could not come back"))?;
         if let Some(hidden) = &hidden {
             // Only now, when it is complete, others see it under its name.
             let rename = hidden.rename_statement(session.dialect(), object.name());

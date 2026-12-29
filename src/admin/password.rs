@@ -22,7 +22,10 @@ const SHORTEST: usize = 12;
 
 /// What follows `PASSWORD` in PostgreSQL, or the name of the user in MySQL and MariaDB.
 pub fn clause(storage: Storage, password: &str) -> Result<String> {
-    ensure!(password.chars().count() >= SHORTEST, "Use a password of at least {SHORTEST} characters");
+    ensure!(
+        password.chars().count() >= SHORTEST,
+        said!("Use a password of at least %{shortest} characters", shortest = SHORTEST)
+    );
     Ok(match storage {
         Storage::Scram => {
             format!("'{}'", postgres_protocol::password::scram_sha_256(password.as_bytes()))
@@ -48,7 +51,7 @@ pub fn generate() -> Result<String> {
 fn random_text(length: usize) -> Result<String> {
     const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789AZ";
     let mut bytes = vec![0; length];
-    getrandom::fill(&mut bytes).context("The system has no random numbers")?;
+    getrandom::fill(&mut bytes).context(said!("The system has no random numbers"))?;
     Ok(bytes.iter().map(|byte| char::from(LETTERS[usize::from(byte % 64)])).collect())
 }
 

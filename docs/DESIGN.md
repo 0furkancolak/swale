@@ -72,4 +72,6 @@ What an assistant or another client asks for, to read rows or to run a change, s
 - Hover shows more, but nothing is reachable by hover alone: the same thing is in the context menu, the quick search or on a key.
 - An empty place offers the next step.
 - Movement only answers an action, at most 150 ms, and none when the system asks for less motion.
+- Dark and light are the same design with other values. Every colour of Swale's own has one value for each in `src/theme.rs`, and new text colours need a contrast of 4.5 to 1. Dark is the default, because Swale was always dark.
+- Every text is written in English in the code, inside `tr!`, and has its translations in `locales/`. German and Turkish need about a third more room, so a text wraps or is cut with a tooltip, and no field has the width of its English text. Texts for Claude, SQL, logs and MCP answers stay English.
 - No green, no shadows except under what floats, sentence case.

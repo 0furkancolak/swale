@@ -29,8 +29,10 @@ pub fn check_available() -> Result<()> {
     }
     ensure!(
         has_keychain_entitlement(),
-        "This copy of Swale cannot use iCloud Keychain. macOS allows it only to an app that is signed with an Apple \
+        said!(
+            "This copy of Swale cannot use iCloud Keychain. macOS allows it only to an app that is signed with an Apple \
          Developer ID and its provisioning profile. An encrypted backup file works without that"
+        )
     );
     Ok(())
 }
@@ -47,7 +49,7 @@ pub fn save(entry: &Entry) -> Result<()> {
     let mut options = item(&entry.connection.id);
     options.set_label(&format!("Swale: {}", entry.connection.name));
     let saved = passwords::set_generic_password_options(text.expose().as_bytes(), options);
-    saved.map_err(|error| explain(&error)).context("Could not save it in iCloud Keychain")
+    saved.map_err(|error| explain(&error)).context(said!("Could not save it in iCloud Keychain"))
 }
 
 /// Deletes it on every device.
@@ -60,7 +62,7 @@ pub fn delete(connection_id: &str) -> Result<()> {
     }
     match passwords::delete_generic_password_options(item(connection_id)) {
         Err(error) if error.code() != NOT_FOUND => {
-            Err(explain(&error)).context("Could not delete it from iCloud Keychain")
+            Err(explain(&error)).context(said!("Could not delete it from iCloud Keychain"))
         }
         _ => Ok(()),
     }
@@ -83,7 +85,7 @@ pub fn list() -> Result<Vec<Entry>> {
         .load_attributes(true);
     let found = match search.search() {
         Err(error) if error.code() == NOT_FOUND => return Ok(Vec::new()),
-        found => found.map_err(|error| explain(&error)).context("Could not read iCloud Keychain")?,
+        found => found.map_err(|error| explain(&error)).context(said!("Could not read iCloud Keychain"))?,
     };
     let ids = found.iter().filter_map(SearchResult::simplify_dict).filter_map(|mut item| item.remove("acct"));
     ids.map(|id| read(&id)).collect()
@@ -91,9 +93,12 @@ pub fn list() -> Result<Vec<Entry>> {
 
 fn read(connection_id: &str) -> Result<Entry> {
     let content = passwords::generic_password(item(connection_id));
-    let content = content.map_err(|error| explain(&error)).context("Could not read iCloud Keychain")?;
+    let content =
+        content.map_err(|error| explain(&error)).context(said!("Could not read iCloud Keychain"))?;
     let text = String::from_utf8(content).map(secrets::Secret::new);
-    backup::entry_from_text(text.map_err(|_| anyhow::anyhow!("The saved connection is damaged"))?.expose())
+    backup::entry_from_text(
+        text.map_err(|_| anyhow::anyhow!(said!("The saved connection is damaged")))?.expose(),
+    )
 }
 
 fn item(connection_id: &str) -> PasswordOptions {
@@ -105,7 +110,7 @@ fn item(connection_id: &str) -> PasswordOptions {
 
 fn explain(error: &Error) -> anyhow::Error {
     if error.code() == MISSING_ENTITLEMENT {
-        return anyhow::anyhow!("macOS does not allow it to this copy of Swale");
+        return anyhow::anyhow!(said!("macOS does not allow it to this copy of Swale"));
     }
     anyhow::anyhow!("{error}")
 }
@@ -114,8 +119,7 @@ fn explain(error: &Error) -> anyhow::Error {
 pub fn copy_connection(connection: &Connection) -> Result<()> {
     ensure!(
         !connection_is_file(connection),
-        "{} is a file, which other devices do not have",
-        connection.name
+        said!("%{connection} is a file, which other devices do not have", connection = connection.name)
     );
     for entry in backup::collect(std::slice::from_ref(connection))? {
         save(&entry)?;

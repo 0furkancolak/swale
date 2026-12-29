@@ -65,27 +65,29 @@ pub fn open(
         }
         let set_null = accepts_null.then(|| {
             let apply = apply.clone();
-            Button::new("value-null").ghost().small().label("Set to NULL").on_click(move |_, window, cx| {
-                window.close_dialog(cx);
-                apply(None, window, cx);
-            })
+            Button::new("value-null").ghost().small().label(tr!("Set to NULL")).on_click(
+                move |_, window, cx| {
+                    window.close_dialog(cx);
+                    apply(None, window, cx);
+                },
+            )
         });
         let format = format.clone().map(|indented| {
             let editor = editor.clone();
-            Button::new("value-format").ghost().small().label("Format").on_click(move |_, window, cx| {
+            Button::new("value-format").ghost().small().label(tr!("Format")).on_click(move |_, window, cx| {
                 editor.update(cx, |editor, cx| editor.set_value(indented.clone(), window, cx));
             })
         });
         let cancel = Button::new("value-cancel")
             .outline()
             .small()
-            .label("Cancel")
+            .label(tr!("Cancel"))
             .on_click(|_, window, cx| window.close_dialog(cx));
         let apply_text = apply_text.clone();
         let apply_button = Button::new("value-apply")
             .primary()
             .small()
-            .label("Apply")
+            .label(tr!("Apply"))
             .on_click(move |_, window, cx| apply_text(window, cx));
         // Below a picture the digits are only a side matter.
         let input_height = if picture.is_some() { px(80.) } else { px(380.) };
@@ -140,7 +142,7 @@ pub fn show(name: SharedString, text: String, shown: Shown, window: &mut Window,
             .text_xs()
             .font_family(cx.theme().mono_font_family.clone());
         let hint = (shown == Shown::Start).then(|| {
-            Label::new("Only the start is here. An export has the whole value.")
+            Label::new(tr!("Only the start is here. An export has the whole value."))
                 .id("value-hint")
                 .text_xs()
                 .text_color(cx.theme().muted_foreground)

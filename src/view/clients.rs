@@ -162,7 +162,7 @@ impl ClientsView {
             _ = view.update_in(cx, |view, window, cx| {
                 view.is_busy = false;
                 match ran {
-                    Ok(_) => window.push_notification(Notification::success("The change ran"), cx),
+                    Ok(_) => window.push_notification(Notification::success(tr!("The change ran")), cx),
                     Err(error) => view.error = Some(format!("{error:#}")),
                 }
                 cx.notify();
@@ -175,15 +175,18 @@ impl ClientsView {
 
     fn render_connection(&self, index: usize, connection: &Connection, cx: &mut Context<Self>) -> Div {
         const CHOICES: [(ClientAccess, &str); 3] = [
-            (ClientAccess::Nothing, "Nothing"),
-            (ClientAccess::Structure, "Structure"),
-            (ClientAccess::Rows, "Structure and rows"),
+            (ClientAccess::Nothing, phrase!("Nothing")),
+            (ClientAccess::Structure, phrase!("Structure")),
+            (ClientAccess::Rows, phrase!("Structure and rows")),
         ];
         let id = connection.id.clone();
         let selected = CHOICES.iter().position(|(access, _)| *access == connection.client_access);
         let choices = RadioGroup::horizontal(("client-access", index))
             .children(
-                CHOICES.iter().enumerate().map(|(position, (_, label))| Radio::new(position).label(*label)),
+                CHOICES
+                    .iter()
+                    .enumerate()
+                    .map(|(position, (_, label))| Radio::new(position).label(tr!(label))),
             )
             .selected_index(selected)
             .on_change(cx.listener(move |view, position: &usize, _, cx| {
@@ -195,13 +198,13 @@ impl ClientsView {
             matches!(connection.environment, Some(Environment::Staging | Environment::Development));
         let warning = (connection.client_access == ClientAccess::Rows && !is_harmless).then(|| {
             let text =
-                "Clients can now read real rows here, and send them to the company behind their model.";
+                tr!("Clients can now read real rows here, and send them to the company behind their model.");
             div().text_sm().text_color(cx.theme().danger).child(text)
         });
         let title = h_flex()
             .gap_2()
             .child(div().font_medium().child(visible(&connection.name)))
-            .child(self.muted(connection.environment_label(), cx));
+            .child(self.muted(tr!(connection.environment_label()), cx));
         v_flex()
             .px_3()
             .py_2()
@@ -212,22 +215,22 @@ impl ClientsView {
 
     fn render_proposal(&self, index: usize, proposal: &Proposal, cx: &mut Context<Self>) -> Div {
         let connection = self.connections.iter().find(|own| own.id == proposal.connection_id);
-        let mut place = connection.map_or("A connection that is gone".to_owned(), |own| visible(&own.name));
+        let mut place = connection.map_or(tr!("A connection that is gone"), |own| visible(&own.name));
         if !proposal.database.is_empty() {
-            place = format!("{place}, database {}", visible(&proposal.database));
+            place = tr!("%{place}, database %{database}", place, database = visible(&proposal.database));
         }
         let (reviewed, dropped) = (proposal.clone(), proposal.clone());
         let review = Button::new(("review-proposal", index))
             .outline()
             .small()
-            .label("Review")
+            .label(tr!("Review"))
             .disabled(self.is_busy || connection.is_none())
             .on_click(cx.listener(move |view, _, window, cx| view.review(reviewed.clone(), window, cx)));
         let remove = Button::new(("drop-proposal", index))
             .ghost()
             .small()
             .icon(IconName::Trash)
-            .tooltip("Drop this proposal")
+            .tooltip(tr!("Drop this proposal"))
             .on_click(cx.listener(move |view, _, _, cx| view.drop_proposal(&dropped, cx)));
         let copy = Clipboard::new(("copy-proposal", index)).value(proposal.statement.clone());
         let statement = div()
@@ -239,7 +242,11 @@ impl ClientsView {
             .text_sm()
             .font_family(cx.theme().mono_font_family.clone())
             .child(sql(visible(&proposal.statement).into(), cx));
-        let author = format!("{} says: {}", visible(&proposal.client), visible(&proposal.reason));
+        let author = tr!(
+            "%{client} says: %{reason}",
+            client = visible(&proposal.client),
+            reason = visible(&proposal.reason)
+        );
         v_flex()
             .px_3()
             .py_2()
@@ -277,7 +284,7 @@ impl ClientsView {
         div().text_sm().text_color(cx.theme().muted_foreground).child(text.into())
     }
 
-    fn section(&self, title: &'static str, detail: &'static str, rows: Vec<Div>, cx: &App) -> Div {
+    fn section(&self, title: String, detail: String, rows: Vec<Div>, cx: &App) -> Div {
         let border = cx.theme().border;
         let rows = rows
             .into_iter()
@@ -329,7 +336,7 @@ impl Render for ClientsView {
             .ghost()
             .small()
             .icon(IconName::RefreshCw)
-            .tooltip("Look for new proposals")
+            .tooltip(tr!("Look for new proposals"))
             .on_click(cx.listener(|view, _, _, cx| view.reload(cx)));
         let connections = self.connections.clone();
         let mut access: Vec<Div> = connections
@@ -338,7 +345,7 @@ impl Render for ClientsView {
             .map(|(index, connection)| self.render_connection(index, connection, cx))
             .collect();
         let designs = Switch::new("client-designs")
-            .label("Saved designs")
+            .label(tr!("Saved designs"))
             .checked(self.settings.shows_designs)
             .on_change(cx.listener(|view, shows: &bool, _, cx| view.show_designs(*shows, cx)));
         access.push(h_flex().px_3().py_2().child(designs));
@@ -349,7 +356,7 @@ impl Render for ClientsView {
             .map(|(index, proposal)| self.render_proposal(index, proposal, cx))
             .collect();
         if waiting.is_empty() {
-            waiting.push(div().px_3().py_2().child(self.muted("Nothing waits for you.", cx)));
+            waiting.push(div().px_3().py_2().child(self.muted(tr!("Nothing waits for you."), cx)));
         }
         let column = v_flex()
             .w_full()
@@ -358,27 +365,27 @@ impl Render for ClientsView {
             .gap_6()
             .children(self.error.clone().map(|error| error_text("clients-error", error, cx)))
             .child(self.section(
-                "What clients may see",
-                "Claude Code, Codex and other MCP clients on this computer. They never get a host, a login or a \
-                 password, and they cannot change anything.",
+                tr!("What clients may see"),
+                tr!("Claude Code, Codex and other MCP clients on this computer. They never get a host, a login or a \
+                 password, and they cannot change anything."),
                 access,
                 cx,
             ))
             .child(self.section(
-                "Proposed changes",
-                "Clients can write a statement down for you. It runs only after you review it.",
+                tr!("Proposed changes"),
+                tr!("Clients can write a statement down for you. It runs only after you review it."),
                 waiting,
                 cx,
             ))
             .child(self.section(
-                "Add Swale to a client",
-                "Run one of these once in a terminal. Swale does not change the settings of your clients.",
+                tr!("Add Swale to a client"),
+                tr!("Run one of these once in a terminal. Swale does not change the settings of your clients."),
                 self.render_setup(cx),
                 cx,
             ));
         v_flex()
             .size_full()
-            .child(bar(cx).justify_between().child("AI clients").child(reload))
+            .child(bar(cx).justify_between().child(tr!("AI clients")).child(reload))
             .child(div().flex_1().min_h_0().overflow_y_scrollbar().child(column))
     }
 }

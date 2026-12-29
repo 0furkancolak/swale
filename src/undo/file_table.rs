@@ -32,7 +32,8 @@ async fn find(session: &mut impl SqlSession, written: &str) -> Result<(KeptTable
     let (schema, name) = find_table(session, written).await?;
     let TableFacts { kept, referenced_by, .. } = facts::read(session, &schema, &name).await?;
     if let Some(other) = referenced_by.iter().find(|other| !other.table.eq_ignore_ascii_case(&name)) {
-        let reason = format!("Rows of {} refer to {name}, and would change with it.", other.table);
+        let reason =
+            tr!("Rows of %{table} refer to %{name}, and would change with it.", table = other.table, name);
         bail!(CannotBeKept::because(reason));
     }
     let quoted = format!("'{}'", name.replace('\'', "''"));
@@ -46,7 +47,7 @@ async fn find(session: &mut impl SqlSession, written: &str) -> Result<(KeptTable
         let own = about.iter().filter(|row| row.first().and_then(Option::as_deref) == Some(kind));
         own.filter_map(|row| row.get(1).cloned().flatten()).collect::<Vec<_>>()
     };
-    let create = of_kind("table").pop().context("The file does not say how the table was made")?;
+    let create = of_kind("table").pop().context(said!("The file does not say how the table was made"))?;
     let mut complete = of_kind("index");
     let tokens = read_tokens(crate::db::Engine::Sqlite, &create).unwrap_or_default();
     if tokens.iter().any(|(token, _)| token.is_word("AUTOINCREMENT")) {
@@ -66,8 +67,12 @@ pub(super) async fn outlook(session: &mut impl SqlSession, store: &Store, writte
     let amount = amount(session, &kept, "1 = 1").await?;
     let room = store.room()?;
     if amount.bytes / 4 > room {
-        let reason = format!("The table is {}, and there is room for {}.", size(amount.bytes), size(room));
-        let lost = vec![format!("The table {} with {} rows", kept.name, amount.rows)];
+        let reason = tr!(
+            "The table is %{bytes}, and there is room for %{room}.",
+            bytes = size(amount.bytes),
+            room = size(room)
+        );
+        let lost = vec![tr!("The table %{kept} with %{rows} rows", kept = kept.name, rows = amount.rows)];
         return Ok(Outlook::CannotBeUndone(Loss { reason, lost, needs_room: true }));
     }
     Ok(Outlook::kept(Vec::new()))
@@ -100,7 +105,7 @@ struct Rows(Reader);
 impl Rows {
     fn of(store: &Store, id: &str) -> Result<Self> {
         let mut reader = store.read(id)?;
-        reader.line::<Header>()?.context("The record of this change is empty")?;
+        reader.line::<Header>()?.context(said!("The record of this change is empty"))?;
         Ok(Self(reader))
     }
 
@@ -159,7 +164,7 @@ pub(super) async fn go<'a>(
     session.execute(&table.create).await?;
     sent.add(table.create.clone());
     let now = facts::read(session, &kept.schema, &kept.name).await?.kept;
-    ensure!(now == *kept, "The table did not come back as it was, so nothing was undone");
+    ensure!(now == *kept, said!("The table did not come back as it was, so nothing was undone"));
     let mut rows = Rows::of(store, id)?;
     loop {
         let batch = rows.next()?;
@@ -176,13 +181,13 @@ pub(super) async fn go<'a>(
             let key = row.key_before.as_ref();
             key.and_then(|key| back.get(key)).map(Fingerprint::of) == row.before
         };
-        ensure!(batch.iter().all(is_back), "A row did not come back as it was, so nothing was undone");
+        ensure!(batch.iter().all(is_back), said!("A row did not come back as it was, so nothing was undone"));
     }
     for statement in &table.complete {
         session.execute(statement).await?;
         sent.add(statement.clone());
     }
-    ensure!(sent.finish().digest == approved.digest, CHANGED_MEANWHILE);
+    ensure!(sent.finish().digest == approved.digest, said!(CHANGED_MEANWHILE));
     let object = Object::Table { schema: kept.schema.clone(), name: kept.name.clone() };
     let record = keeping.object_record(Structure::FileTableAdded(object))?;
     keeping.finish_record(record, &[id.to_owned()])
@@ -190,7 +195,7 @@ pub(super) async fn go<'a>(
 
 pub(super) async fn check_name(session: &mut impl SqlSession, name: &str) -> Result<()> {
     if exists(session, name).await? {
-        bail!(OtherShape(format!("There is something else called {name} now.")));
+        bail!(OtherShape(tr!("There is something else called %{name} now.", name)));
     }
     Ok(())
 }

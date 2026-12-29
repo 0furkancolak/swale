@@ -27,10 +27,10 @@ pub async fn read(server: &Server) -> Result<Activity> {
         .filter_map(|values| Some((values.text("Variable_name"), values.number("Value").ok()?)))
         .collect();
     let counter =
-        |name: &str| counters.get(name).copied().with_context(|| format!("The server left out {name}"));
+        |name: &str| counters.get(name).copied().with_context(|| said!("The server left out %{name}", name));
     let connected = counter("Threads_connected")?;
 
-    let own = Values::of(&result).next().context("The server did not list this connection")?;
+    let own = Values::of(&result).next().context(said!("The server did not list this connection"))?;
     let max_connections = own.number("MAX_CONNECTIONS")?;
     let is_other = |values: &Values| values.optional("IS_OWN") == Some("0");
     let mut sessions: Vec<Session> =
@@ -39,23 +39,23 @@ pub async fn read(server: &Server) -> Result<Activity> {
     let unlisted = connected.saturating_sub(result.rows.len() as u64);
     let mut notes = Vec::new();
     if sessions.len() == MAX_SESSIONS {
-        notes.push(format!("The {MAX_SESSIONS} busiest sessions are listed."));
+        notes.push(tr!("The %{most} busiest sessions are listed.", most = MAX_SESSIONS));
     } else if unlisted > 0 {
         notes.push(hidden_sessions_note(unlisted));
     }
     match server.run(ROW_LOCKS, MAX_SESSIONS).await {
         Ok(locks) => note_row_locks(&mut sessions, &locks),
         Err(_) => {
-            notes.push("Who waits for a locked row is not shown, because this login may not see it.".into())
+            notes.push(tr!("Who waits for a locked row is not shown, because this login may not see it."))
         }
     }
     Ok(Activity {
         figures: vec![
-            Figure::used("Connections", connected, max_connections),
+            Figure::used(tr!("Connections"), connected, max_connections),
             // One of them is this question.
-            Figure::new("Running", counter("Threads_running")?.saturating_sub(1)),
+            Figure::new(tr!("Running"), counter("Threads_running")?.saturating_sub(1)),
             Figure::unwanted(
-                "Waiting for a lock",
+                tr!("Waiting for a lock"),
                 sessions.iter().filter(|session| session.is_waiting).count() as u64,
             ),
         ],
@@ -70,7 +70,7 @@ fn note_row_locks(sessions: &mut [Session], locks: &QueryResult) {
         let waiting = lock.text("waiting_pid");
         if let Some(session) = sessions.iter_mut().find(|session| session.id == waiting) {
             session.is_waiting = true;
-            session.state = "waiting for a lock".into();
+            session.state = tr!("waiting for a lock");
             session.blocked_by.push(lock.text("blocking_pid"));
         }
     }

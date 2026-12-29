@@ -84,7 +84,7 @@ impl Render for Dragged {
 
 impl ConnectionsPage {
     pub fn new(connections: Vec<Connection>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Find a connection"));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Find a connection")));
         let searched = cx.subscribe(&search, |page: &mut Self, search, event, cx| match event {
             InputEvent::Change => cx.notify(),
             InputEvent::PressEnter { .. } => {
@@ -146,7 +146,7 @@ impl ConnectionsPage {
     }
 
     fn ask_for_group(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder("Name"));
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Name")));
         let page = cx.entity().downgrade();
         let needs_focus = std::cell::Cell::new(true);
         window.open_dialog(cx, move |dialog, window, cx| {
@@ -155,10 +155,10 @@ impl ConnectionsPage {
             }
             let (page, typed, id) = (page.clone(), name.clone(), id.clone());
             dialog
-                .title("New group")
+                .title(tr!("New group"))
                 .w(px(360.))
-                .child(Input::new(&name).id("group-name").aria_label("Name"))
-                .footer(dialog_button("create-group", "Create"))
+                .child(Input::new(&name).id("group-name").aria_label(tr!("Name")))
+                .footer(dialog_button("create-group", tr!("Create")))
                 .on_ok(move |_, _, cx| {
                     let group = typed.read(cx).value().trim().to_owned();
                     if group.is_empty() {
@@ -180,7 +180,11 @@ impl ConnectionsPage {
             let home = std::env::home_dir().unwrap_or_default();
             let files: Vec<PathBuf> = tool.files(&home);
             if files.is_empty() {
-                anyhow::bail!("No connections of {} were found on {THIS_COMPUTER}", tool.label());
+                anyhow::bail!(said!(
+                    "No connections of %{tool} were found on %{computer}",
+                    tool = tool.label(),
+                    computer = tr!(THIS_COMPUTER)
+                ));
             }
             let mut found = Vec::new();
             for file in files {
@@ -214,7 +218,7 @@ impl ConnectionsPage {
             .map(|new| (new, true))
             .collect();
         if new.is_empty() {
-            let text = format!("{} has no connection that Swale can add.", tool.label());
+            let text = tr!("%{tool} has no connection that Swale can add.", tool = tool.label());
             return window.push_notification(Notification::info(text), cx);
         }
         let choices = cx.new(|_| Choices { found: new, left_out });
@@ -222,10 +226,10 @@ impl ConnectionsPage {
         window.open_dialog(cx, move |dialog, _, _| {
             let (page, choices) = (page.clone(), choices.clone());
             dialog
-                .title(format!("Import from {}", tool.label()))
+                .title(tr!("Import from %{tool}", tool = tool.label()))
                 .w(px(520.))
                 .child(choices.clone())
-                .footer(dialog_button("import-chosen", "Import"))
+                .footer(dialog_button("import-chosen", tr!("Import")))
                 .on_ok(move |_, _, cx| {
                     let chosen = choices.read(cx).found.iter().filter(|(_, is_chosen)| *is_chosen);
                     let chosen: Vec<Connection> = chosen.map(|(connection, _)| connection.clone()).collect();
@@ -245,14 +249,14 @@ impl ConnectionsPage {
         window: &mut Window,
         cx: &mut Context<PopupMenu>,
     ) -> PopupMenu {
-        let item = |label: &str, act: Box<dyn Fn(&mut Self, &mut Window, &mut Context<Self>)>| {
+        let item = |label: String, act: Box<dyn Fn(&mut Self, &mut Window, &mut Context<Self>)>| {
             let page = page.clone();
-            PopupMenuItem::new(label.to_owned()).on_click(move |_, window, cx| {
+            PopupMenuItem::new(label).on_click(move |_, window, cx| {
                 _ = page.update(cx, |page, cx| act(page, window, cx));
             })
         };
         let id = connection.id.clone();
-        let step = |label: &str, steps: isize| {
+        let step = |label: String, steps: isize| {
             let id = id.clone();
             let target = neighbour(connections, &id, steps);
             item(
@@ -265,7 +269,7 @@ impl ConnectionsPage {
             )
             .disabled(neighbour(connections, &connection.id, steps).is_none())
         };
-        let to_group = |label: &str, group: String| {
+        let to_group = |label: String, group: String| {
             let id = id.clone();
             let is_current = connection.group == group;
             item(
@@ -278,26 +282,26 @@ impl ConnectionsPage {
         };
         let (edited, removed) = (connection.clone(), connection.clone());
         let mut menu = menu
-            .item(item("Edit…", Box::new(move |_, _, cx| cx.emit(PageEvent::Edit(edited.clone())))))
-            .item(step("Move up", -1))
-            .item(step("Move down", 1))
-            .submenu("Color", window, cx, {
+            .item(item(tr!("Edit…"), Box::new(move |_, _, cx| cx.emit(PageEvent::Edit(edited.clone())))))
+            .item(step(tr!("Move up"), -1))
+            .item(step(tr!("Move down"), 1))
+            .submenu(tr!("Color"), window, cx, {
                 let (page, id, current) = (page.clone(), id.clone(), connection.color);
                 move |menu, _, _| Self::fill_color_menu(menu, &id, current, &page)
             })
             .separator()
-            .label("Group")
-            .item(to_group("None", String::new()));
+            .label(tr!("Group"))
+            .item(to_group(tr!("None"), String::new()));
         for group in groups(connections) {
-            menu = menu.item(to_group(&group.clone(), group));
+            menu = menu.item(to_group(group.clone(), group));
         }
         let new_group_id = id.clone();
         menu.item(item(
-            "New group…",
+            tr!("New group…"),
             Box::new(move |page, window, cx| page.ask_for_group(new_group_id.clone(), window, cx)),
         ))
         .separator()
-        .item(item("Remove…", Box::new(move |_, _, cx| cx.emit(PageEvent::Remove(removed.clone())))))
+        .item(item(tr!("Remove…"), Box::new(move |_, _, cx| cx.emit(PageEvent::Remove(removed.clone())))))
     }
 
     fn fill_color_menu(
@@ -314,7 +318,7 @@ impl ConnectionsPage {
                 });
             })
         };
-        let none = choose(PopupMenuItem::new("None"), None);
+        let none = choose(PopupMenuItem::new(tr!("None")), None);
         ConnectionColor::ALL.into_iter().fold(menu.item(none), |menu, color| {
             let name = format!("{color:?}");
             let shown = name.clone();
@@ -329,7 +333,7 @@ impl ConnectionsPage {
         let theme = cx.theme();
         let connection = &self.connections[place];
         let url = connection_url::parse(&connection.url).map(|pasted| pasted.url);
-        let product = url.as_ref().map_or("Unknown", |url| url.product.label());
+        let product = url.as_ref().map_or_else(|| tr!("Unknown"), |url| url.product.label().to_owned());
         let summary = url.map(|url| url.summary()).unwrap_or_default();
         let id = connection.id.clone();
         let is_favourite = connection.is_favourite;
@@ -341,7 +345,7 @@ impl ConnectionsPage {
             } else {
                 theme.muted_foreground.opacity(0.5)
             }))
-            .tooltip(if is_favourite { "Remove from favourites" } else { "Add to favourites" })
+            .tooltip(if is_favourite { tr!("Remove from favourites") } else { tr!("Add to favourites") })
             .on_click(cx.listener({
                 let id = id.clone();
                 move |page, _, _, cx| {
@@ -355,7 +359,7 @@ impl ConnectionsPage {
             .ghost()
             .small()
             .icon(IconName::Ellipsis)
-            .tooltip("More")
+            .tooltip(tr!("More"))
             .dropdown_menu(move |menu, window, cx| {
                 Self::fill_menu(menu, &menu_connection, &all, &page, window, cx)
             });
@@ -378,7 +382,7 @@ impl ConnectionsPage {
             .w_full()
             .h(px(56.))
             .px_6()
-            .accessibility_label(format!("Open {}", connection.name))
+            .accessibility_label(tr!("Open %{connection}", connection = connection.name))
             // Leaves room for the buttons drawn over this one.
             .child(
                 h_flex()
@@ -425,7 +429,7 @@ impl Render for ConnectionsPage {
                 .border_color(border)
                 .text_sm()
                 .text_color(muted)
-                .child("Nothing found")
+                .child(tr!("Nothing found"))
         });
         let rows: Vec<_> = sections
             .into_iter()
@@ -446,18 +450,21 @@ impl Render for ConnectionsPage {
                 v_flex().children(title).children(rows)
             })
             .collect();
-        let title = if is_empty { "Add your first database" } else { "Connections" };
+        let title = if is_empty { tr!("Add your first database") } else { tr!("Connections") };
         let engines = is_empty.then(|| {
-            div().text_sm().text_color(muted).child("PostgreSQL, MySQL, SQLite, MongoDB, Redis and more.")
+            div()
+                .text_sm()
+                .text_color(muted)
+                .child(tr!("PostgreSQL, MySQL, SQLite, MongoDB, Redis and more."))
         });
         let add = Button::new("add-connection")
             .primary()
-            .label("Add connection")
-            .tooltip_with_action("Add connection", &NewConnection, None)
+            .label(tr!("Add connection"))
+            .tooltip_with_action(tr!("Add connection"), &NewConnection, None)
             .on_click(cx.listener(|_, _, _, cx| cx.emit(PageEvent::Add)));
         let practice = Button::new("new-practice")
             .outline()
-            .label("New practice database")
+            .label(tr!("New practice database"))
             .on_click(cx.listener(|_, _, _, cx| cx.emit(PageEvent::AddPractice)));
         let heading = h_flex()
             .justify_between()
@@ -474,7 +481,7 @@ impl Render for ConnectionsPage {
         let search = (!is_empty).then(|| {
             Input::new(&self.search)
                 .id("find-connection")
-                .aria_label("Find a connection")
+                .aria_label(tr!("Find a connection"))
                 .cleanable(true)
                 .prefix(Icon::new(IconName::Search).small().text_color(muted))
         });
@@ -535,14 +542,16 @@ impl Render for Choices {
                     )
             })
             .collect();
-        let note = "Passwords stay in the other app. Swale asks for each one when you edit the connection.";
+        let note =
+            tr!("Passwords stay in the other app. Swale asks for each one when you edit the connection.");
         v_flex()
             .gap_3()
             .child(div().text_sm().text_color(muted).child(note))
             .child(div().id("found-connections").max_h(px(360.)).overflow_y_scroll().children(rows))
             .when(!self.left_out.is_empty(), |page| {
                 let names = self.left_out.join(", ");
-                let text = format!("Left out, because the engine or the address is not supported: {names}");
+                let text =
+                    tr!("Left out, because the engine or the address is not supported: %{names}", names);
                 page.child(div().text_sm().text_color(muted).child(Label::new(text)))
             })
     }

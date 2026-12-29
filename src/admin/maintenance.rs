@@ -28,24 +28,24 @@ impl Action {
         }
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::Analyze => "Analyze",
-            Self::Vacuum => "Vacuum",
-            Self::VacuumFull => "Vacuum full",
-            Self::Reindex => "Reindex",
-            Self::Optimize => "Optimize",
+            Self::Analyze => tr!("Analyze"),
+            Self::Vacuum => tr!("Vacuum"),
+            Self::VacuumFull => tr!("Vacuum full"),
+            Self::Reindex => tr!("Reindex"),
+            Self::Optimize => tr!("Optimize"),
         }
     }
 
     /// Why someone would do this.
-    pub fn purpose(self) -> &'static str {
+    pub fn purpose(self) -> String {
         match self {
-            Self::Analyze => "Counts the values again, so the server plans queries better.",
-            Self::Vacuum => "Makes the room of deleted rows usable again.",
-            Self::VacuumFull => "Gives the room of deleted rows back to the disk.",
-            Self::Reindex => "Builds the indexes again without the room they waste.",
-            Self::Optimize => "Writes the table again without the room of deleted rows.",
+            Self::Analyze => tr!("Counts the values again, so the server plans queries better."),
+            Self::Vacuum => tr!("Makes the room of deleted rows usable again."),
+            Self::VacuumFull => tr!("Gives the room of deleted rows back to the disk."),
+            Self::Reindex => tr!("Builds the indexes again without the room they waste."),
+            Self::Optimize => tr!("Writes the table again without the room of deleted rows."),
         }
     }
 }
@@ -81,7 +81,11 @@ pub fn maintain(
         (Engine::MySql, Action::Optimize) => {
             Step::with_effect(format!("OPTIMIZE TABLE {name}"), Effect::Slow)
         }
-        (engine, action) => bail!("{} does not know {}", engine.label(), action.label()),
+        (engine, action) => bail!(said!(
+            "%{engine} does not know %{action}",
+            engine = engine.label(),
+            action = action.label()
+        )),
     }])
 }
 
@@ -115,7 +119,7 @@ pub async fn table_sizes(server: &Server) -> Result<QueryResult> {
              FROM system.parts WHERE active AND database = currentDatabase()
              GROUP BY database, table ORDER BY total_bytes DESC"
         }
-        other => bail!("{} does not say how large its tables are", other.label()),
+        other => bail!(said!("%{other} does not say how large its tables are", other = other.label())),
     };
     server.run(query, MAX_ROWS).await
 }
@@ -142,7 +146,7 @@ pub async fn index_sizes(server: &Server) -> Result<QueryResult> {
                AND TABLE_SCHEMA = COALESCE(DATABASE(), TABLE_SCHEMA)
              GROUP BY TABLE_SCHEMA, TABLE_NAME, INDEX_NAME ORDER BY 1, 2, 3"
         }
-        other => bail!("{} does not list its indexes", other.label()),
+        other => bail!(said!("%{other} does not list its indexes", other = other.label())),
     };
     server.run(query, MAX_ROWS).await
 }
@@ -159,7 +163,7 @@ pub async fn settings(server: &Server) -> Result<QueryResult> {
         Engine::ClickHouse => {
             "SELECT name, value, default, changed, description FROM system.settings ORDER BY changed DESC, name"
         }
-        other => bail!("{} does not list its settings", other.label()),
+        other => bail!(said!("%{other} does not list its settings", other = other.label())),
     };
     server.run(query, MAX_ROWS).await
 }
@@ -180,7 +184,7 @@ pub async fn extensions(server: &Server) -> Result<Vec<Extension>> {
     let result = server.run(query, MAX_ROWS).await?;
     let extensions = result.rows.into_iter().map(|row| {
         let Ok([Some(name), Some(available), Some(purpose), installed]) = <[_; 4]>::try_from(row) else {
-            bail!("The server described an extension in an unexpected way");
+            bail!(said!("The server described an extension in an unexpected way"));
         };
         Ok(Extension { name, installed, available, purpose })
     });

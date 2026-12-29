@@ -431,7 +431,7 @@ impl Render for Canvas {
         div()
             .id("diagram")
             .role(Role::Figure)
-            .aria_label(format!("Diagram of {count} tables"))
+            .aria_label(tr!("Diagram of %{count} tables", count))
             .track_focus(&self.focus_handle)
             .size_full()
             .overflow_hidden()

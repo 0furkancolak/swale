@@ -45,9 +45,10 @@ impl Plan {
     pub fn refuse_long_chains(&self, effect: &Effect, rows: u64) -> Result<()> {
         let table = &self.tables[effect.table];
         if table.refers_to_itself && rows > MAX_CHAINED_ROWS {
-            bail!(CannotBeKept::because(format!(
-                "Rows of {} refer to each other, and {rows} are too many to bring back in one step.",
-                table.kept.name
+            bail!(CannotBeKept::because(tr!(
+                "Rows of %{kept} refer to each other, and %{rows} are too many to bring back in one step.",
+                kept = table.kept.name,
+                rows
             )));
         }
         Ok(())
@@ -60,8 +61,12 @@ impl Plan {
         if names.is_empty() {
             return Vec::new();
         }
-        let have = if names.len() == 1 { "has" } else { "have" };
-        vec![format!("{} {have} triggers. What they do elsewhere does not come back.", names.join(", "))]
+        vec![counted!(
+            names.len(),
+            "%{names} has triggers. What they do elsewhere does not come back.",
+            "%{names} have triggers. What they do elsewhere does not come back.",
+            names = names.join(", "),
+        )]
     }
 }
 
@@ -99,7 +104,7 @@ pub async fn of_statement(session: &mut impl SqlSession, statement: &Simple) -> 
     let changed = changed.collect::<Result<Vec<_>>>()?;
     let key: Vec<&str> = root.kept.key.iter().map(|index| root.kept.columns[*index].name.as_str()).collect();
     if let Some(column) = changed.iter().find(|column| key.contains(&column.as_str())) {
-        bail!(CannotBeKept::because(format!("It changes the key {column}, which names the rows.")));
+        bail!(CannotBeKept::because(tr!("It changes the key %{column}, which names the rows.", column)));
     }
     refuse_acting_references(&root, &changed)?;
     let own = Effect { table: 0, kind: Kind::Updated, condition, is_own: true };
@@ -130,7 +135,7 @@ pub async fn of_changes(session: &mut impl SqlSession, table: &Table, changes: &
         // A row that is changed here and goes with a deleted one would be kept twice.
         let has_updates = changes.iter().any(|change| matches!(change, Change::Update { .. }));
         if effect.table == plan.root && !effect.is_own && has_updates {
-            bail!(CannotBeKept::because("It changes and deletes rows that refer to each other."));
+            bail!(CannotBeKept::because(tr!("It changes and deletes rows that refer to each other.")));
         }
     }
     Ok(plan)
@@ -151,7 +156,7 @@ async fn refuse_own_operators(session: &mut impl SqlSession) -> Result<()> {
         .await?;
     if !own.is_empty() {
         let reason =
-            "This database has operators or conversions of its own, which can do more than Swale sees.";
+            tr!("This database has operators or conversions of its own, which can do more than Swale sees.");
         bail!(CannotBeKept::because(reason));
     }
     Ok(())
@@ -167,7 +172,7 @@ fn real_column(engine: Engine, kept: &KeptTable, written: &str) -> Result<String
     let names: Vec<&str> = kept.columns.iter().map(|column| column.name.as_str()).filter(same).collect();
     match names.as_slice() {
         [name] => Ok((*name).to_owned()),
-        _ => bail!(CannotBeKept::because(format!("Swale cannot tell which column {written} is."))),
+        _ => bail!(CannotBeKept::because(tr!("Swale cannot tell which column %{written} is.", written))),
     }
 }
 
@@ -178,9 +183,9 @@ fn refuse_acting_references(table: &TableFacts, changed: &[String]) -> Result<()
             && reference.parent_columns.iter().any(|column| changed.contains(column))
     };
     if let Some(reference) = table.referenced_by.iter().find(acts) {
-        bail!(CannotBeKept::because(format!(
-            "Rows of {} change together with this column.",
-            reference.table
+        bail!(CannotBeKept::because(tr!(
+            "Rows of %{table} change together with this column.",
+            table = reference.table
         )));
     }
     Ok(())
@@ -277,8 +282,9 @@ fn parents_first(tables: Vec<TableFacts>) -> Result<Vec<TableFacts>> {
         };
         let Some(next) = waiting.iter().position(|table| !has_waiting_parent(table)) else {
             let name = &waiting[0].kept.name;
-            bail!(CannotBeKept::because(format!(
-                "Deleting rows of {name} deletes others in a circle, and Swale cannot tell which."
+            bail!(CannotBeKept::because(tr!(
+                "Deleting rows of %{name} deletes others in a circle, and Swale cannot tell which.",
+                name
             )));
         };
         sorted.push(waiting.remove(next));

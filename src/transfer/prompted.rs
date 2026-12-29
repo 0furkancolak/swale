@@ -58,7 +58,7 @@ pub fn run(
     pipe: Pipe<'_>,
     mut is_stopped: impl FnMut() -> bool,
 ) -> Result<()> {
-    let (main, terminal) = open_terminal().context("Could not open a terminal for the program")?;
+    let (main, terminal) = open_terminal().context(said!("Could not open a terminal for the program"))?;
     let terminal_number = terminal.as_raw_fd();
     let mut command = Command::new(program);
     command.args(arguments).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
@@ -84,14 +84,15 @@ pub fn run(
             Ok(())
         });
     }
-    let mut child = command.spawn().with_context(|| format!("Could not start {}", program.display()))?;
+    let mut child =
+        command.spawn().with_context(|| said!("Could not start %{program}", program = program.display()))?;
     // Reading from the main side ends only when nobody has the other one.
     drop(terminal);
     let answering = thread::spawn({
         let password = password.map(str::to_owned);
         move || answer_prompt(main, password)
     });
-    let errors = child.stderr.take().context("The program has no error output")?;
+    let errors = child.stderr.take().context(said!("The program has no error output"))?;
     let reading = thread::spawn(move || {
         let mut text = Vec::new();
         let mut errors = errors;
@@ -113,16 +114,18 @@ pub fn run(
             _ => Ok(()),
         });
         let status = wait(&mut child, &mut is_stopped);
-        (status, piping.join().unwrap_or_else(|_| Err(io::Error::other("The copy ended early"))))
+        (status, piping.join().unwrap_or_else(|_| Err(io::Error::other(tr!("The copy ended early")))))
     });
     _ = answering.join();
     let message = reading.join().unwrap_or_default();
     piped?;
     match status? {
         Some(status) if status.success() => Ok(()),
-        Some(_) if message.trim().is_empty() => bail!("{} failed without saying why", program.display()),
+        Some(_) if message.trim().is_empty() => {
+            bail!(said!("%{program} failed without saying why", program = program.display()))
+        }
         Some(_) => bail!("{}", message.trim()),
-        None => bail!("Stopped"),
+        None => bail!(said!("Stopped")),
     }
 }
 

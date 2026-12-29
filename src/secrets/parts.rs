@@ -39,7 +39,7 @@ impl Parts {
             let count = count.parse().ok().filter(|count| (1..=MAX_PARTS).contains(count))?;
             Some(Self { set, count })
         };
-        parse().context("The saved password is damaged").map(Some)
+        parse().context(said!("The saved password is damaged")).map(Some)
     }
 }
 
@@ -56,19 +56,19 @@ pub fn read(entries: &impl Entries, name: &str) -> Result<Option<Secret>> {
             let mut content = Zeroizing::new(Vec::with_capacity(parts.count * MAX_ENTRY_BYTES));
             for number in 0..parts.count {
                 let part = entries.read(&part_name(name, parts.set, number))?;
-                content.extend_from_slice(&part.context("A part of the saved password is missing")?);
+                content.extend_from_slice(&part.context(said!("A part of the saved password is missing"))?);
             }
             content
         }
     };
-    let text = std::str::from_utf8(&content).ok().context("The saved password is not text")?;
+    let text = std::str::from_utf8(&content).ok().context(said!("The saved password is not text"))?;
     Ok(Some(Secret::new(text.to_owned())))
 }
 
 pub fn write(entries: &impl Entries, name: &str, secret: &Secret) -> Result<()> {
     let content = secret.expose().as_bytes();
     let count = content.len().div_ceil(MAX_ENTRY_BYTES);
-    ensure!(count <= MAX_PARTS, "It is too long");
+    ensure!(count <= MAX_PARTS, said!("It is too long"));
     // Damaged parts are in no use either.
     let used = entries.read(name)?.and_then(|entry| Parts::named_in(&entry).ok().flatten());
     let [first, second] = SETS;

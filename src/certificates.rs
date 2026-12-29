@@ -20,17 +20,17 @@ pub struct CertificateOption {
 pub fn options(engine: Engine) -> &'static [CertificateOption] {
     match engine {
         Engine::Postgres => &[
-            CertificateOption { name: "sslrootcert", label: "Authority certificate" },
-            CertificateOption { name: "sslcert", label: "Client certificate" },
-            CertificateOption { name: "sslkey", label: "Client key" },
+            CertificateOption { name: "sslrootcert", label: phrase!("Authority certificate") },
+            CertificateOption { name: "sslcert", label: phrase!("Client certificate") },
+            CertificateOption { name: "sslkey", label: phrase!("Client key") },
         ],
         Engine::MySql => &[
-            CertificateOption { name: "ssl-ca", label: "Authority certificate" },
-            CertificateOption { name: "sslidentity", label: "Client certificate and key, as .p12" },
+            CertificateOption { name: "ssl-ca", label: phrase!("Authority certificate") },
+            CertificateOption { name: "sslidentity", label: phrase!("Client certificate and key, as .p12") },
         ],
         Engine::MongoDb => &[
-            CertificateOption { name: "tlsCAFile", label: "Authority certificate" },
-            CertificateOption { name: "tlsCertificateKeyFile", label: "Client certificate and key" },
+            CertificateOption { name: "tlsCAFile", label: phrase!("Authority certificate") },
+            CertificateOption { name: "tlsCertificateKeyFile", label: phrase!("Client certificate and key") },
         ],
         _ => &[],
     }
@@ -68,7 +68,7 @@ impl Files {
     pub fn add_to(&self, tls: &mut TlsConnectorBuilder) -> Result<()> {
         if let Some(path) = &self.authority {
             let certificates = Certificate::stack_from_pem(&read(path)?);
-            let certificates = certificates.with_context(|| format!("{path} is not a certificate"))?;
+            let certificates = certificates.with_context(|| said!("%{path} is not a certificate", path))?;
             for certificate in certificates {
                 tls.add_root_certificate(certificate);
             }
@@ -77,8 +77,8 @@ impl Files {
             (Some(certificate), Some(key)) => {
                 tls.identity(read_identity(certificate, key)?);
             }
-            (Some(_), None) => bail!("The client certificate needs its key"),
-            (None, Some(_)) => bail!("The client key needs its certificate"),
+            (Some(_), None) => bail!(said!("The client certificate needs its key")),
+            (None, Some(_)) => bail!(said!("The client key needs its certificate")),
             (None, None) => {}
         }
         Ok(())
@@ -90,15 +90,18 @@ fn read_identity(certificate_path: &str, key_path: &str) -> Result<Identity> {
     // macOS only takes this format, and other programs write several.
     let key = key.trim_ascii_start();
     if !key.starts_with(b"-----BEGIN PRIVATE KEY-----") {
-        bail!(
+        bail!(said!(
             "The client key has a format that macOS does not read, or a password. This makes a copy that works: \
-             openssl pkcs8 -topk8 -nocrypt -in {key_path} -out client-key-pkcs8.pem"
-        );
+             openssl pkcs8 -topk8 -nocrypt -in %{key_path} -out client-key-pkcs8.pem",
+            key_path
+        ));
     }
     let identity = Identity::from_pkcs8(&certificate, key);
-    identity.with_context(|| format!("{certificate_path} and {key_path} do not belong together"))
+    identity.with_context(|| {
+        said!("%{certificate_path} and %{key_path} do not belong together", certificate_path, key_path)
+    })
 }
 
 fn read(path: &str) -> Result<Vec<u8>> {
-    fs::read(path).with_context(|| format!("Could not read {path}"))
+    fs::read(path).with_context(|| said!("Could not read %{path}", path))
 }

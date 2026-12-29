@@ -91,16 +91,16 @@ impl Tunnel {
             .stdout(output.try_clone()?)
             .stderr(errors.try_clone()?)
             .spawn()
-            .context("Could not start ssh")?;
+            .context(said!("Could not start ssh"))?;
         let tunnel = Self { ssh: stop_at_exit(ssh), local_port, errors };
 
         let deadline = Instant::now() + OPEN_TIMEOUT;
         while output.metadata()?.len() == 0 {
             if !tunnel.is_alive() {
-                bail!("ssh could not open the tunnel: {}", tunnel.reason());
+                bail!(said!("ssh could not open the tunnel: %{reason}", reason = tunnel.reason()));
             }
             if Instant::now() > deadline {
-                bail!("ssh took too long to open the tunnel: {}", tunnel.reason());
+                bail!(said!("ssh took too long to open the tunnel: %{reason}", reason = tunnel.reason()));
             }
             thread::sleep(CHECK_INTERVAL);
         }
@@ -125,12 +125,12 @@ impl Tunnel {
         match platform::read_from_start(&self.errors, &mut text) {
             Ok(()) if text.is_empty() => None,
             Ok(()) => Some(String::from_utf8_lossy(&text).trim().to_owned()),
-            Err(error) => Some(format!("the messages of ssh could not be read: {error}")),
+            Err(error) => Some(tr!("the messages of ssh could not be read: %{error}", error)),
         }
     }
 
     fn reason(&self) -> String {
-        self.messages().unwrap_or_else(|| "ssh did not say why".into())
+        self.messages().unwrap_or_else(|| tr!("ssh did not say why"))
     }
 }
 
@@ -197,20 +197,20 @@ fn included_files(path: &Path) -> Vec<PathBuf> {
 /// ssh reads a destination that starts with a dash as an option, and some options run commands.
 fn check_destination(destination: &str) -> Result<()> {
     if destination.is_empty() {
-        bail!("The SSH server is missing");
+        bail!(said!("The SSH server is missing"));
     }
     if destination.starts_with('-') {
-        bail!("The SSH server cannot start with a dash");
+        bail!(said!("The SSH server cannot start with a dash"));
     }
     if destination.contains(|character: char| character.is_whitespace() || character.is_control()) {
-        bail!("The SSH server cannot contain spaces");
+        bail!(said!("The SSH server cannot contain spaces"));
     }
     Ok(())
 }
 
 /// Another program can take the port before ssh does, so `open` tries again then.
 fn free_port() -> Result<u16> {
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).context("No local port is free")?;
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).context(said!("No local port is free"))?;
     Ok(listener.local_addr()?.port())
 }
 
@@ -266,7 +266,7 @@ fn passing_file() -> Result<File> {
     static CREATED: AtomicUsize = AtomicUsize::new(0);
     let number = CREATED.fetch_add(1, Ordering::Relaxed);
     let path = env::temp_dir().join(format!("swale-ssh-{}-{number}", std::process::id()));
-    platform::passing_file(&path).with_context(|| format!("Could not create {}", path.display()))
+    platform::passing_file(&path).with_context(|| said!("Could not create %{path}", path = path.display()))
 }
 
 fn stop_at_exit(ssh: Child) -> Arc<Mutex<Child>> {

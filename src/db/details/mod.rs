@@ -65,7 +65,7 @@ pub struct Structure {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fact {
-    pub name: &'static str,
+    pub name: String,
     pub value: Quantity,
 }
 
@@ -171,7 +171,7 @@ pub async fn describe_object(server: &Server, object: &Object) -> Result<Structu
     let statement = match server.engine() {
         Engine::Postgres => postgres::object_statement(server, object).await?,
         Engine::MySql => mysql::function_statement(server, object).await?,
-        _ => bail!("{} cannot be shown", object.name),
+        _ => bail!(said!("%{object} cannot be shown", object = object.name)),
     };
     Ok(Structure { statement, ..Structure::default() })
 }
@@ -215,7 +215,11 @@ async fn read<const N: usize>(server: &Server, query: &str) -> Result<Vec<[Strin
         let texts: Vec<String> = row.into_iter().map(Option::unwrap_or_default).collect();
         match <[String; N]>::try_from(texts) {
             Ok(texts) => Ok(texts),
-            Err(texts) => bail!("The server sent {} values where {N} were expected", texts.len()),
+            Err(texts) => bail!(said!(
+                "The server sent %{count} values where %{expected} were expected",
+                count = texts.len(),
+                expected = N
+            )),
         }
     });
     rows.collect()

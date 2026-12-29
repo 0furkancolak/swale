@@ -37,7 +37,10 @@ pub fn parse(engine: Engine, text: &str) -> Result<Vec<Setting>> {
 
 fn parse_one(engine: Engine, statement: &str) -> Result<Setting> {
     let rest = after_word(statement, "SET").with_context(|| {
-        format!("Only settings can run after connecting, such as SET timezone = 'UTC', not: {statement}")
+        tr!(
+            "Only settings can run after connecting, such as SET timezone = 'UTC', not: %{statement}",
+            statement
+        )
     })?;
     let rest = after_word(rest, "SESSION").unwrap_or(rest);
     let (name, value) = if let Some(value) = after_word(rest, "TIME ZONE") {
@@ -46,15 +49,19 @@ fn parse_one(engine: Engine, statement: &str) -> Result<Setting> {
         ("role".to_owned(), value.trim_start_matches(['=', ' ']))
     } else {
         let end = rest.find(|character: char| character.is_whitespace() || character == '=');
-        let (name, value) = rest.split_at(end.with_context(|| format!("The value is missing: {statement}"))?);
+        let (name, value) =
+            rest.split_at(end.with_context(|| said!("The value is missing: %{statement}", statement))?);
         let value = value.trim_start();
         let value = value.strip_prefix('=').or_else(|| after_word(value, "TO"));
-        (name.to_lowercase(), value.with_context(|| format!("The value is missing: {statement}"))?)
+        (name.to_lowercase(), value.with_context(|| said!("The value is missing: %{statement}", statement))?)
     };
-    ensure!(is_known(engine, &name), "Swale does not set {name} after connecting");
+    ensure!(is_known(engine, &name), said!("Swale does not set %{name} after connecting", name));
     let values = split_outside_quotes(value, ',')?;
     let values = values.iter().map(|value| parse_value(value.trim())).collect::<Result<Vec<_>>>()?;
-    ensure!(values.len() == 1 || name == "search_path" || name == "datestyle", "{name} has one value");
+    ensure!(
+        values.len() == 1 || name == "search_path" || name == "datestyle",
+        said!("%{name} has one value", name)
+    );
     Ok(Setting { name, values })
 }
 
@@ -80,13 +87,13 @@ fn parse_value(text: &str) -> Result<Value> {
             let doubled = quote.to_string().repeat(2);
             // A backslash means something else on every server and in every mode.
             let is_plain = !inner.replace(&doubled, "").contains(quote) && !inner.contains('\\');
-            ensure!(is_plain && !inner.contains('\0'), "Swale cannot read the value {text}");
+            ensure!(is_plain && !inner.contains('\0'), said!("Swale cannot read the value %{text}", text));
             return Ok(Value { text: inner.replace(&doubled, &quote.to_string()), is_quoted: true });
         }
     }
     let is_word = |character: char| character.is_ascii_alphanumeric() || "_.+-/:$".contains(character);
     if text.is_empty() || !text.chars().all(is_word) {
-        bail!("Swale cannot read the value {text}. Put it in quotes");
+        bail!(said!("Swale cannot read the value %{text}. Put it in quotes", text));
     }
     Ok(Value { text: text.to_owned(), is_quoted: false })
 }
@@ -114,7 +121,7 @@ fn split_outside_quotes(text: &str, separator: char) -> Result<Vec<String>> {
         }
         parts.last_mut().context("There is always a part")?.push(character);
     }
-    ensure!(open_quote.is_none(), "A quote is not closed");
+    ensure!(open_quote.is_none(), said!("A quote is not closed"));
     Ok(parts)
 }
 

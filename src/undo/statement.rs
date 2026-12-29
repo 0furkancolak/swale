@@ -67,12 +67,12 @@ impl Simple {
             return Err(unclear(&why_no_records(engine)));
         }
         let mut tokens =
-            read_tokens(engine, text).ok_or_else(|| unclear("Swale cannot read this statement."))?;
+            read_tokens(engine, text).ok_or_else(|| unclear(&tr!("Swale cannot read this statement.")))?;
         while tokens.last().is_some_and(|(token, _)| token.is(';')) {
             tokens.pop();
         }
         if tokens.iter().any(|(token, _)| token.is(';')) {
-            return Err(unclear("These are several statements at once."));
+            return Err(unclear(&tr!("These are several statements at once.")));
         }
         let begins_with = |words: &[&str]| {
             words
@@ -88,10 +88,10 @@ impl Simple {
         } else if begins_with(&["UPDATE"]) {
             (1, true)
         } else {
-            return Err(unclear("Swale can only undo single rows, and a simple UPDATE or DELETE."));
+            return Err(unclear(&tr!("Swale can only undo single rows, and a simple UPDATE or DELETE.")));
         };
         let table_end = end_of_name(&tokens, table_start)
-            .ok_or_else(|| unclear("Swale cannot tell which table this is."))?;
+            .ok_or_else(|| unclear(&tr!("Swale cannot tell which table this is.")))?;
         let written_table = between(text, &tokens, table_start, table_end).to_owned();
 
         let rest = &tokens[table_end..];
@@ -101,13 +101,13 @@ impl Simple {
         let changed_columns = match (is_update, assignments) {
             (true, [(set, _), assignments @ ..]) if set.is_word("SET") => Some(set_columns(assignments)?),
             (false, []) => None,
-            _ => return Err(unclear("Swale cannot tell which rows this hits.")),
+            _ => return Err(unclear(&tr!("Swale cannot tell which rows this hits."))),
         };
         let condition = match condition_start {
             Some(start) if start + 1 < rest.len() => {
                 Some(between(text, &tokens, table_end + start + 1, tokens.len()).to_owned())
             }
-            Some(_) => return Err(unclear("Swale cannot tell which rows this hits.")),
+            Some(_) => return Err(unclear(&tr!("Swale cannot tell which rows this hits."))),
             None => None,
         };
         let in_condition = condition_start.map_or(&[] as &[_], |start| &rest[start..]);
@@ -124,7 +124,7 @@ impl Simple {
 /// The schema and name of a table as the server has them, from how it is written in a statement.
 pub async fn find_table(session: &mut impl SqlSession, written_table: &str) -> Result<(String, String)> {
     let engine = session.dialect().engine();
-    let parts = name_parts(engine, written_table).context("This table has an unclear name")?;
+    let parts = name_parts(engine, written_table).context(said!("This table has an unclear name"))?;
     let text = |text: &str| {
         format!(
             "'{}'",
@@ -159,15 +159,17 @@ pub async fn find_table(session: &mut impl SqlSession, written_table: &str) -> R
             text(schema),
             text(name)
         ),
-        _ => bail!(CannotBeKept::because("Swale cannot tell which table this is.")),
+        _ => bail!(CannotBeKept::because(tr!("Swale cannot tell which table this is."))),
     };
     let found = session.rows(&question).await?;
     match found.as_slice() {
         [row] => match row.as_slice() {
             [Some(schema), Some(name)] => Ok((schema.clone(), name.clone())),
-            _ => bail!("The server left out the name of the table"),
+            _ => bail!(said!("The server left out the name of the table")),
         },
-        _ => bail!(CannotBeKept::because(format!("Swale cannot find the table {}.", written_table))),
+        _ => {
+            bail!(CannotBeKept::because(tr!("Swale cannot find the table %{written_table}.", written_table)))
+        }
     }
 }
 
@@ -215,7 +217,7 @@ impl DroppedColumn {
 fn read_truncate(engine: Engine, text: &str, tokens: &Tokens) -> Result<Simple> {
     let start = if tokens.get(1).is_some_and(|(token, _)| token.is_word("TABLE")) { 2 } else { 1 };
     let end = end_of_name(tokens, start)
-        .ok_or_else(|| CannotBeKept::because("Swale cannot tell which table this is."))?;
+        .ok_or_else(|| CannotBeKept::because(tr!("Swale cannot tell which table this is.")))?;
     let rest: Vec<&Token> = tokens[end..].iter().map(|(token, _)| token).collect();
     let is_plain = match rest.as_slice() {
         [] => true,
@@ -224,7 +226,7 @@ fn read_truncate(engine: Engine, text: &str, tokens: &Tokens) -> Result<Simple> 
         _ => false,
     };
     if !is_plain || engine == Engine::Sqlite {
-        bail!(CannotBeKept::because("It empties more than the rows of one table."));
+        bail!(CannotBeKept::because(tr!("It empties more than the rows of one table.")));
     }
     Ok(Simple {
         written_table: between(text, tokens, start, end).to_owned(),
@@ -265,25 +267,28 @@ fn refuse_unclear(tokens: &Tokens) -> Result<()> {
         let is_followed_by_parenthesis = tokens.get(index + 1).is_some_and(|(next, _)| next.is('('));
         match token {
             Token::Word(word) if UNCLEAR_WORDS.contains(&word.as_str()) => {
-                bail!(CannotBeKept::because(format!(
-                    "Swale cannot tell beforehand which rows it hits, because of {word}."
+                bail!(CannotBeKept::because(tr!(
+                    "Swale cannot tell beforehand which rows it hits, because of %{word}.",
+                    word
                 )));
             }
             Token::Word(word)
                 if is_followed_by_parenthesis && !WORDS_BEFORE_PARENTHESES.contains(&word.as_str()) =>
             {
-                bail!(CannotBeKept::because(format!(
-                    "It calls the function {source}, which can do more than Swale sees."
+                bail!(CannotBeKept::because(tr!(
+                    "It calls the function %{source}, which can do more than Swale sees.",
+                    source
                 )));
             }
             Token::Name(_) if is_followed_by_parenthesis => {
-                bail!(CannotBeKept::because(format!(
-                    "It calls the function {source}, which can do more than Swale sees."
+                bail!(CannotBeKept::because(tr!(
+                    "It calls the function %{source}, which can do more than Swale sees.",
+                    source
                 )));
             }
             // Variables, which can change while the statement runs.
             Token::Symbol('@' | '$' | '?') => {
-                bail!(CannotBeKept::because("It uses a variable, whose value Swale does not know."));
+                bail!(CannotBeKept::because(tr!("It uses a variable, whose value Swale does not know.")));
             }
             _ => {}
         }
@@ -309,7 +314,7 @@ fn set_columns(assignments: &Tokens) -> Result<Vec<String>> {
     }
     let names = parts.iter().map(|part| match part.as_slice() {
         [Token::Word(name) | Token::Name(name), equals, _, ..] if equals.is('=') => Ok(name.clone()),
-        _ => Err(CannotBeKept::because("Swale cannot tell which columns this changes.").into()),
+        _ => Err(CannotBeKept::because(tr!("Swale cannot tell which columns this changes.")).into()),
     });
     names.collect()
 }

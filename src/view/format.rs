@@ -100,18 +100,18 @@ pub fn format_count_of(words: Words, loaded: usize, has_more: bool, estimated_to
     match estimated_total {
         _ if !has_more => loaded_rows,
         Some(total) if total > loaded => {
-            format!("{loaded_rows} of about {}", group_thousands(total))
+            tr!("%{rows} of about %{total}", rows = loaded_rows, total = group_thousands(total))
         }
-        _ => format!("{loaded_rows}, more below"),
+        _ => tr!("%{rows}, more below", rows = loaded_rows),
     }
 }
 
 pub fn format_changes(count: usize) -> String {
-    format!("{} {}", group_thousands(count as u64), if count == 1 { "change" } else { "changes" })
+    counted!(count, "%{count} change", "%{count} changes", count = group_thousands(count as u64))
 }
 
 pub fn format_changed_rows(count: u64) -> String {
-    format!("{} {} changed", group_thousands(count), if count == 1 { "row" } else { "rows" })
+    counted!(count, "%{count} row changed", "%{count} rows changed", count = group_thousands(count))
 }
 
 pub fn group_thousands(number: u64) -> String {
@@ -145,11 +145,13 @@ pub fn format_seconds(seconds: u64) -> String {
     const HOUR: u64 = 60 * MINUTE;
     const DAY: u64 = 24 * HOUR;
     match seconds {
-        0..MINUTE => format!("{seconds} s"),
-        MINUTE..HOUR => format!("{} min", seconds / MINUTE),
-        HOUR..DAY => format!("{} h", seconds / HOUR),
-        _ if seconds < 2 * DAY => "1 day".to_owned(),
-        _ => format!("{} days", group_thousands(seconds / DAY)),
+        0..MINUTE => tr!("%{seconds} s", seconds),
+        MINUTE..HOUR => tr!("%{minutes} min", minutes = seconds / MINUTE),
+        HOUR..DAY => tr!("%{hours} h", hours = seconds / HOUR),
+        _ => {
+            let days = seconds / DAY;
+            counted!(days, "%{count} day", "%{count} days", count = group_thousands(days))
+        }
     }
 }
 

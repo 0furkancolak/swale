@@ -448,7 +448,7 @@ impl TableView {
             .ghost()
             .small()
             .icon(IconName::RefreshCw)
-            .tooltip_with_action("Reload", &ReloadPage, None)
+            .tooltip_with_action(tr!("Reload"), &ReloadPage, None)
             .loading(grid.is_loading())
             .on_click(cx.listener(|view, _, window, cx| view.reload(window, cx)));
         let status = Label::new(grid.status())
@@ -531,7 +531,8 @@ impl TableView {
         let grid = self.grid.read(cx).delegate();
         let right = with_right_case(&grid.filters.typed, self.server.engine(), &grid.columns)?;
         let filters = Filters { typed: right.typed, ..grid.filters.clone() };
-        let button = Button::new("use-right-case").outline().small().label(format!("Use {}", right.name));
+        let button =
+            Button::new("use-right-case").outline().small().label(tr!("Use %{right}", right = right.name));
         Some(button.on_click(cx.listener(move |view, _, window, cx| {
             view.apply_filters(filters.clone(), window, cx);
         })))
@@ -542,20 +543,24 @@ impl TableView {
         let (text, use_first, ignore_case) = match self.other_case.as_ref()?.found.as_ref()? {
             OtherCase::TooLarge { value } => {
                 let rows = format_row_count(case::MAX_SEARCHED_ROWS, false, None);
-                let text = format!("No rows with '{value}'. Other spellings were looked for in {rows} only.");
+                let text = tr!(
+                    "No rows with '%{value}'. Other spellings were looked for in %{rows} only.",
+                    value,
+                    rows
+                );
                 (text, None, None)
             }
             OtherCase::Found { value, spellings, any_case } => {
-                let known = spellings
-                    .iter()
-                    .map(|found| format!("{} with '{}'", group_thousands(found.rows), found.value));
+                let known = spellings.iter().map(|found| {
+                    tr!("%{rows} with '%{value}'", rows = group_thousands(found.rows), value = found.value)
+                });
                 let known = known.collect::<Vec<_>>().join(", ");
                 let use_first = spellings.first().and_then(|first| {
-                    let label = format!("Use '{}'", first.value);
+                    let label = tr!("Use '%{value}'", value = first.value);
                     Some(self.filters_button("use-spelling", label, first.filters.clone()?, cx))
                 });
-                let ignore = self.filters_button("ignore-case", "Ignore case".into(), any_case.clone(), cx);
-                (format!("No rows with '{value}'. {known}."), use_first, Some(ignore))
+                let ignore = self.filters_button("ignore-case", tr!("Ignore case"), any_case.clone(), cx);
+                (tr!("No rows with '%{value}'. %{known}.", value, known), use_first, Some(ignore))
             }
         };
         let line = bar(cx)
@@ -591,9 +596,9 @@ impl TableView {
             .ghost()
             .small()
             .icon(IconName::Table2)
-            .label("Table")
+            .label(tr!("Table"))
             .selected(self.first_look.shows_as_table)
-            .tooltip("Show rows under columns")
+            .tooltip(tr!("Show rows under columns"))
             .on_click(cx.listener(|view, _, window, cx| view.toggle_table(window, cx)));
         Some(button)
     }
@@ -604,7 +609,7 @@ impl TableView {
             .ghost()
             .small()
             .icon(IconName::Columns3)
-            .tooltip("Show or hide columns")
+            .tooltip(tr!("Show or hide columns"))
             .dropdown_menu(move |menu, _, cx| fill_columns_menu(menu, &grid, cx))
     }
 
@@ -614,7 +619,7 @@ impl TableView {
             .small()
             .icon(IconName::PanelRight)
             .selected(self.first_look.shows_row_form)
-            .tooltip_with_action("Show the selected row as a form", &ShowRowForm, Some(KEY_CONTEXT))
+            .tooltip_with_action(tr!("Show the selected row as a form"), &ShowRowForm, Some(KEY_CONTEXT))
             .on_click(cx.listener(|view, _, _, cx| view.show_row_form(cx)))
     }
 
@@ -623,7 +628,7 @@ impl TableView {
             .ghost()
             .xsmall()
             .icon(IconName::ListFilter)
-            .tooltip("Filter by a column")
+            .tooltip(tr!("Filter by a column"))
             .on_click(cx.listener(|view, _, window, cx| {
                 view.column_filters.update(cx, |filters, cx| filters.add_empty(window, cx));
             }))
@@ -659,7 +664,7 @@ impl TableView {
                 .ghost()
                 .small()
                 .icon(IconName::Lock)
-                .label("Read only")
+                .label(tr!("Read only"))
                 .tooltip(reason.to_owned())
                 .text_color(cx.theme().muted_foreground)
                 .on_click(cx.listener(|view, _, _, cx| {
@@ -678,7 +683,7 @@ impl TableView {
             .ghost()
             .small()
             .icon(IconName::Plus)
-            .tooltip_with_action("Add a row", &AddRow, Some(KEY_CONTEXT))
+            .tooltip_with_action(tr!("Add a row"), &AddRow, Some(KEY_CONTEXT))
             .on_click(cx.listener(|view, _, window, cx| view.add_row(window, cx)));
         Some(add)
     }
@@ -698,7 +703,7 @@ impl TableView {
             let notice = Label::new(notice).id("notice").text_color(cx.theme().muted_foreground);
             // Only the notice about saving has something to undo.
             let undo = editing.undo_id.clone().filter(|_| editing.has_saved && !has_changes).map(|id| {
-                Button::new("undo-saved").ghost().small().label("Undo").on_click(move |_, window, cx| {
+                Button::new("undo-saved").ghost().small().label(tr!("Undo")).on_click(move |_, window, cx| {
                     window.dispatch_action(Box::new(UndoChange(id.clone())), cx);
                 })
             });
@@ -726,22 +731,24 @@ impl TableView {
         let editing = &self.grid.read(cx).delegate().editing;
         let count = match editing.changes.count() {
             // A cell that is being typed in counts once it is left.
-            0 => "Not saved".into(),
-            count => format!("{}, not saved", format_changes(count)),
+            0 => tr!("Not saved"),
+            count => tr!("%{count}, not saved", count = format_changes(count)),
         };
         let is_saving = editing.is_saving();
-        let discard =
-            Button::new("discard-changes").ghost().small().label("Discard").disabled(is_saving).on_click(
-                cx.listener(|view, _, _, cx| {
-                    view.grid.update(cx, |table, cx| editing::discard(table, cx));
-                }),
-            );
+        let discard = Button::new("discard-changes")
+            .ghost()
+            .small()
+            .label(tr!("Discard"))
+            .disabled(is_saving)
+            .on_click(cx.listener(|view, _, _, cx| {
+                view.grid.update(cx, |table, cx| editing::discard(table, cx));
+            }));
         let review = Button::new("save-changes")
             .primary()
             .small()
-            .label("Save")
+            .label(tr!("Save"))
             .loading(is_saving)
-            .tooltip_with_action("Shows what will run, then saves", &SaveChanges, Some(KEY_CONTEXT))
+            .tooltip_with_action(tr!("Shows what will run, then saves"), &SaveChanges, Some(KEY_CONTEXT))
             .on_click(cx.listener(|view, _, window, cx| view.save(window, cx)));
         h_flex()
             .gap_2()
@@ -838,9 +845,12 @@ impl Render for TableView {
             State::Open => self.render_open(cx).into_any_element(),
             State::Failed(error) => {
                 let retry = cx.listener(|view, _: &ClickEvent, _, cx| view.open_again(cx));
-                let reason =
-                    message(format!("{} could not be opened", self.relation.name), error.clone(), cx)
-                        .child(retry_button(retry));
+                let reason = message(
+                    tr!("%{relation} could not be opened", relation = self.relation.name),
+                    error.clone(),
+                    cx,
+                )
+                .child(retry_button(retry));
                 let header = self.header_slot.clone().map(|slot| bar(cx).child(slot));
                 v_flex()
                     .size_full()

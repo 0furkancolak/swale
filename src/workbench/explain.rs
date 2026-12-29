@@ -47,14 +47,14 @@ pub fn read_plan(answer: &str, engine: Engine) -> Result<Vec<Step>> {
         _ => read_tree(answer),
     };
     if steps.is_empty() {
-        anyhow::bail!("The server sent no plan");
+        anyhow::bail!(said!("The server sent no plan"));
     }
     share_out(&mut steps);
     Ok(steps)
 }
 
 fn read_postgres(answer: &str) -> Result<Vec<Step>> {
-    let answer: Value = serde_json::from_str(answer).context("The plan could not be read")?;
+    let answer: Value = serde_json::from_str(answer).context(said!("The plan could not be read"))?;
     let mut steps = Vec::new();
     push_postgres(&answer[0]["Plan"], 0, &mut steps);
     Ok(steps)
@@ -94,7 +94,7 @@ fn push_postgres(plan: &Value, depth: usize, steps: &mut Vec<Step>) {
         .filter_map(|name| Some(format!("{name}: {}", list_text(&plan[name])?)))
         .collect();
     if let Some(removed) = over_all_loops("Rows Removed by Filter").filter(|removed| *removed > 0.) {
-        details.push(format!("{removed:.0} rows thrown away"));
+        details.push(tr!("%{removed} rows thrown away", removed = format!("{removed:.0}")));
     }
     if text("Sort Space Type") == Some("Disk") {
         details.push("Sorted on disk".into());

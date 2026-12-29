@@ -22,7 +22,6 @@ const ROW_SIZE: f32 = 12.5;
 const SMALLEST_TITLE: f32 = 9.;
 /// A card that shows less than this of its name shows nothing.
 const NARROWEST_TITLE: f32 = 30.;
-const LINE: u32 = 0x6A6A6A;
 /// Lines that have nothing to do with the table that is looked at.
 const FADED: f32 = 0.35;
 
@@ -65,7 +64,7 @@ pub fn paint(look: &Look, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut 
         focus.is_some_and(|card| line.from.card == card || line.to.card == card)
     };
     let (linked, others): (Vec<_>, Vec<_>) = (0..look.drawing.lines.len()).partition(|line| is_linked(*line));
-    let line_color = Hsla::from(rgb(LINE));
+    let line_color = theme::relation();
     let opacity = if focus.is_some() { FADED } else { 1. };
     for line in others {
         painter.line(line, line_color.opacity(opacity), window, cx);

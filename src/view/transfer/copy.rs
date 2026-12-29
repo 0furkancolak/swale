@@ -193,8 +193,8 @@ impl CopyView {
     }
 
     fn render_source(&self, cx: &mut Context<Self>) -> Div {
-        let kinds = [(From::Table, "Table"), (From::Query, "Query")].map(|(from, label)| {
-            Button::new(label).label(label).selected(self.from == from).on_click(cx.listener(
+        let kinds = [(From::Table, tr!("Table")), (From::Query, tr!("Query"))].map(|(from, label)| {
+            Button::new(label.clone()).label(label).selected(self.from == from).on_click(cx.listener(
                 move |view, _, _, cx| {
                     view.from = from;
                     view.choose_again(cx);
@@ -203,7 +203,7 @@ impl CopyView {
         });
         let label = |table: &Relation| format!("{}.{}", table.schema, table.name);
         let table = (self.from == From::Table).then(|| {
-            let chosen = self.table.as_ref().map_or("Choose a table".to_owned(), label);
+            let chosen = self.table.as_ref().map_or(tr!("Choose a table"), label);
             let tables = self.tables.iter().map(label).collect();
             picker("from-table", chosen, tables, cx, move |view, picked, _, cx| {
                 view.table = view.tables.iter().find(|table| label(table) == picked).cloned();
@@ -214,7 +214,7 @@ impl CopyView {
             .then(|| div().h(px(120.)).w_full().child(Editor::new(&self.query).small().size_full()));
         v_flex()
             .gap_2()
-            .child(heading("From", cx))
+            .child(heading(tr!("From"), cx))
             .child(
                 h_flex()
                     .gap_2()
@@ -225,7 +225,10 @@ impl CopyView {
     }
 
     fn render_target(&self, cx: &mut Context<Self>) -> Div {
-        let chosen = self.connection.as_ref().map_or("Choose a connection", |connection| &connection.name);
+        let chosen = self
+            .connection
+            .as_ref()
+            .map_or_else(|| tr!("Choose a connection"), |connection| connection.name.clone());
         let names = self.connections.iter().map(|connection| connection.name.clone()).collect();
         let connection = picker("into-connection", chosen.to_owned(), names, cx, |view, picked, _, cx| {
             let found = view.connections.iter().find(|connection| connection.name == picked);
@@ -237,14 +240,14 @@ impl CopyView {
             State::Choosing => Button::new("prepare-copy")
                 .outline()
                 .small()
-                .label("Connect")
+                .label(tr!("Connect"))
                 .disabled(!is_ready)
                 .on_click(cx.listener(|view, _, window, cx| view.prepare(window, cx)))
                 .into_any_element(),
             State::Preparing { .. } => Spinner::new().small().into_any_element(),
             State::Ready { .. } => div().into_any_element(),
         };
-        v_flex().gap_2().child(heading("Into", cx)).child(h_flex().gap_2().child(connection).child(next))
+        v_flex().gap_2().child(heading(tr!("Into"), cx)).child(h_flex().gap_2().child(connection).child(next))
     }
 
     fn render_destination(&self, destination: &Entity<Destination>, cx: &mut Context<Self>) -> Div {
@@ -252,7 +255,7 @@ impl CopyView {
         let review = Button::new("review-copy")
             .primary()
             .small()
-            .label("Review")
+            .label(tr!("Review"))
             .disabled(target.is_err())
             .on_click(cx.listener(|view, _, window, cx| view.review(window, cx)));
         let error = target.err().map(|error| error_text("copy-target-error", format!("{error:#}"), cx));

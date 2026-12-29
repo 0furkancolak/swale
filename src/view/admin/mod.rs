@@ -51,13 +51,13 @@ impl Section {
         }
     }
 
-    fn label(self) -> &'static str {
+    fn label(self) -> String {
         match self {
-            Self::Objects => "Objects",
-            Self::Users => "Users",
-            Self::Sizes => "Sizes",
-            Self::Extensions => "Extensions",
-            Self::Settings => "Settings",
+            Self::Objects => tr!("Objects"),
+            Self::Users => tr!("Users"),
+            Self::Sizes => tr!("Sizes"),
+            Self::Extensions => tr!("Extensions"),
+            Self::Settings => tr!("Settings"),
         }
     }
 }
@@ -110,8 +110,8 @@ impl ManageView {
 impl Render for ManageView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(content) = self.content.clone() else {
-            let detail = format!("Swale cannot manage {} yet.", self.server.engine().label());
-            return message("Nothing to manage", detail, cx).into_any_element();
+            let detail = tr!("Swale cannot manage %{engine} yet.", engine = self.server.engine().label());
+            return message(tr!("Nothing to manage"), detail, cx).into_any_element();
         };
         let sections = Section::all(self.server.engine()).iter().map(|section| {
             Button::new(section.label())
@@ -127,7 +127,7 @@ impl Render for ManageView {
 /// A text field that tells its owner about every change.
 pub(super) fn text_field<Owner: 'static>(
     text: &str,
-    placeholder: &'static str,
+    placeholder: impl Into<SharedString>,
     window: &mut Window,
     cx: &mut Context<Owner>,
     on_change: impl Fn(&mut Owner, &mut Context<Owner>) + 'static,
@@ -178,6 +178,6 @@ pub(super) fn picker<Owner: 'static>(
 }
 
 /// The small heading above a part of a form.
-pub(super) fn heading(text: &'static str, cx: &App) -> Div {
-    div().text_xs().text_color(cx.theme().muted_foreground).child(text)
+pub(super) fn heading(text: impl Into<SharedString>, cx: &App) -> Div {
+    div().text_xs().text_color(cx.theme().muted_foreground).child(text.into())
 }

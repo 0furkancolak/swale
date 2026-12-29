@@ -191,7 +191,7 @@ fn recent_queries(history: &History, database: &str) -> Vec<SharedString> {
 /// The caller names the folder of the history, because the workbench is busy while it makes a tab.
 pub fn overview_page(pages: &Entity<Pages>, history: History) -> Tool {
     let pages = pages.downgrade();
-    page(OVERVIEW, "Overview", IconName::LayoutDashboard, move |server, window, cx| {
+    page(OVERVIEW, phrase!("Overview"), IconName::LayoutDashboard, move |server, window, cx| {
         let history = history.clone();
         let view = pages.update(cx, |pages, cx| {
             let database = pages.database_of(&server);
@@ -203,7 +203,7 @@ pub fn overview_page(pages: &Entity<Pages>, history: History) -> Tool {
 
 pub fn health_page(pages: &Entity<Pages>) -> Tool {
     let pages = pages.downgrade();
-    page(HEALTH, "Health", IconName::HeartPulse, move |server, window, cx| {
+    page(HEALTH, phrase!("Health"), IconName::HeartPulse, move |server, window, cx| {
         let view = pages.update(cx, |pages, cx| pages.health(&server, window, cx));
         view.map_or_else(|_| cx.new(|_| Empty).into(), AnyView::from)
     })
@@ -211,7 +211,7 @@ pub fn health_page(pages: &Entity<Pages>) -> Tool {
 
 pub fn slow_queries_page(pages: &Entity<Pages>) -> Tool {
     let pages = pages.downgrade();
-    page(SLOW_QUERIES, "Slow queries", IconName::Clock, move |server, window, cx| {
+    page(SLOW_QUERIES, phrase!("Slow queries"), IconName::Clock, move |server, window, cx| {
         let about = pages.read_with(cx, |pages, _| (pages.database_of(&server), pages.workbench.downgrade()));
         let view = cx.new(|cx| SlowQueries::new(server, cx));
         if let Ok((database, workbench)) = about {
@@ -236,7 +236,7 @@ pub fn slow_queries_page(pages: &Entity<Pages>) -> Tool {
 
 pub fn changes_page(pages: &Entity<Pages>) -> Tool {
     let pages = pages.downgrade();
-    page(CHANGES, "Changes", IconName::RotateCcwClock, move |server, window, cx| {
+    page(CHANGES, phrase!("Changes"), IconName::RotateCcwClock, move |server, window, cx| {
         let view = cx.new(|cx| ChangesPage::new(server, cx));
         reload_on::<_, WentBack>(&view, &pages, window, cx);
         let undo_first = pages.update(cx, |pages, _| pages.undo_first.take()).ok().flatten();
@@ -249,7 +249,7 @@ pub fn changes_page(pages: &Entity<Pages>) -> Tool {
 
 pub fn manage_page(pages: &Entity<Pages>) -> Tool {
     let pages = pages.downgrade();
-    page("manage", "Manage", IconName::Settings2, move |server, window, cx| {
+    page("manage", phrase!("Manage"), IconName::Settings2, move |server, window, cx| {
         let view = cx.new(|cx| ManageView::new(server, window, cx));
         reload_on::<_, StructureChanged>(&view, &pages, window, cx);
         view.into()
@@ -258,7 +258,7 @@ pub fn manage_page(pages: &Entity<Pages>) -> Tool {
 
 pub fn transfer_page(pages: &Entity<Pages>) -> Tool {
     let pages = pages.downgrade();
-    page("transfer", "Import and backup", IconName::ArrowLeftRight, move |server, window, cx| {
+    page("transfer", phrase!("Import and backup"), IconName::ArrowLeftRight, move |server, window, cx| {
         // Rows can be copied to these. Without the list the rest of the page still works.
         let connections = ConnectionStore::open_default().and_then(|store| store.load());
         let connections = connections.unwrap_or_default();
@@ -275,7 +275,7 @@ pub fn transfer_page(pages: &Entity<Pages>) -> Tool {
 /// It asks the server only while it is drawn, and again by itself.
 pub fn activity_page(pages: &Entity<Pages>) -> Tool {
     let pages = pages.downgrade();
-    page(ACTIVITY, "Activity", IconName::Activity, move |server, window, cx| {
+    page(ACTIVITY, phrase!("Activity"), IconName::Activity, move |server, window, cx| {
         let about = pages.read_with(cx, |pages, _| (pages.database_of(&server), pages.workbench.downgrade()));
         let view = cx.new(|cx| ActivityView::new(server, window, cx));
         if let Ok((database, workbench)) = about {

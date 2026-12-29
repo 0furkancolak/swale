@@ -103,7 +103,7 @@ pub fn more_line(index: usize, grid: &Entity<Table>, cx: &App) -> ListItem {
     let load = Button::new("load-more")
         .ghost()
         .xsmall()
-        .label(format!("Load more {}", words.many))
+        .label(tr!("Load more %{many}", many = tr!(words.many)))
         .loading(is_loading)
         .disabled(is_loading)
         .on_click(move |_, _, cx| load_more(&grid, cx));

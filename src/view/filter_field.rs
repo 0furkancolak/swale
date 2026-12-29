@@ -34,9 +34,9 @@ impl FilterField {
     pub fn new(engine: Engine, text: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let example = engine.filter_example();
         let example = match engine {
-            Engine::Redis => format!("Find keys, such as {example}"),
-            Engine::Elasticsearch => format!("Search, such as {example}"),
-            _ => format!("Filter, such as {example}"),
+            Engine::Redis => tr!("Find keys, such as %{example}", example),
+            Engine::Elasticsearch => tr!("Search, such as %{example}", example),
+            _ => tr!("Filter, such as %{example}", example),
         };
         // The list of suggestions belongs to the kit's editor, so this is one with a single line.
         let text = cx.new(|cx| {
@@ -132,7 +132,7 @@ impl Render for FilterField {
                 .ghost()
                 .xsmall()
                 .icon(IconName::X)
-                .tooltip("Clear the filter")
+                .tooltip(tr!("Clear the filter"))
                 .on_click(cx.listener(|field, _, window, cx| {
                     field.set_text(String::new(), window, cx);
                     cx.emit(FilterSubmitted);
@@ -141,7 +141,7 @@ impl Render for FilterField {
         });
         let editor = Editor::new(&self.text)
             .appearance(false)
-            .aria_label("Filter")
+            .aria_label(tr!("Filter"))
             // No space around the text, and as high as one line of it.
             .xsmall()
             .h(rems(1.125))

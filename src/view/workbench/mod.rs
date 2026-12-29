@@ -146,6 +146,7 @@ type MakeTool = Rc<dyn Fn(Arc<Server>, &mut Window, &mut App) -> AnyView>;
 pub struct Tool {
     /// Tells whether it is already open for a database.
     pub key: &'static str,
+    /// In English.
     pub title: &'static str,
     pub icon: IconName,
     pub make: MakeTool,
@@ -184,7 +185,7 @@ struct Tab {
 }
 
 /// The button that does what a dialog is for, the same as Enter in its field.
-pub fn dialog_button(id: &'static str, label: &'static str) -> DialogFooter {
+pub fn dialog_button(id: &'static str, label: String) -> DialogFooter {
     let button = Button::new(id).primary().label(label);
     // The action fills what is around it, and that is only as wide as the button.
     DialogFooter::new().child(div().flex_none().child(DialogAction::new().child(button)))
@@ -316,7 +317,7 @@ impl Workbench {
             }
         }
         self.leave_out(|tab| tab.database == database && matches!(tab.about, About::TableNamed { .. }), cx);
-        self.connection_failed(database, "This database is not on the server any more", cx);
+        self.connection_failed(database, &tr!("This database is not on the server any more"), cx);
         self.start(window, cx);
     }
 
@@ -475,7 +476,7 @@ impl Workbench {
     /// query too. Neither runs by itself.
     pub fn start_from(&mut self, database: &str, text: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(server) = self.server_of(database) else {
-            return window.push_notification(Notification::error("The connection was lost"), cx);
+            return window.push_notification(Notification::error(tr!("The connection was lost")), cx);
         };
         if is_query(&text, server.engine()) {
             self.open_text(database, text, window, cx);
@@ -1210,7 +1211,7 @@ impl Workbench {
             }
             About::TableNamed { schema, name } => (self.table_title(tab, schema, name), IconName::Table2),
             About::Object(object) => (object.name.clone().into(), object_icon(object.kind)),
-            About::Tool(tool) => (tool.title.into(), tool.icon.clone()),
+            About::Tool(tool) => (tr!(tool.title).into(), tool.icon),
         }
     }
 
@@ -1247,8 +1248,8 @@ impl Workbench {
     fn render_current(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(tab) = self.tabs.get(self.current) else {
             return message(
-                "Nothing open",
-                "Choose a table on the left, or press \u{2318}T for a query.",
+                tr!("Nothing open"),
+                tr!("Choose a table on the left, or press ⌘T for a query."),
                 cx,
             )
             .into_any_element();
@@ -1264,11 +1265,11 @@ impl Workbench {
             (Some(view), _) => view.into_any_element(),
             (None, Some(problem)) => {
                 let retry = cx.listener(|workbench, _: &ClickEvent, window, cx| workbench.retry(window, cx));
-                message("This could not be opened", problem.clone(), cx)
+                message(tr!("This could not be opened"), problem.clone(), cx)
                     .child(retry_button(retry))
                     .into_any_element()
             }
-            (None, None) => message("Connecting", "", cx).child(Spinner::new()).into_any_element(),
+            (None, None) => message(tr!("Connecting"), "", cx).child(Spinner::new()).into_any_element(),
         }
     }
 

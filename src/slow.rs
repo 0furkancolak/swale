@@ -9,8 +9,18 @@ const MAX_QUERIES: usize = 50;
 #[derive(Debug, PartialEq, Eq)]
 pub struct SlowQuery {
     pub text: String,
+    runs: String,
+    /// Milliseconds.
+    each: String,
+    all: String,
+}
+
+impl SlowQuery {
     /// Such as "120 times, 45 ms each, 5400 ms in all".
-    pub detail: String,
+    pub fn detail(&self) -> String {
+        let times = if self.runs == "1" { tr!("Once") } else { tr!("%{count} times", count = self.runs) };
+        tr!("%{times}, %{each} ms each, %{all} ms in all", times, each = self.each, all = self.all)
+    }
 }
 
 /// Each gives the text, how often it ran, and the milliseconds of one run and of all.
@@ -45,16 +55,18 @@ pub fn is_available(engine: Engine) -> bool {
 }
 
 /// What the person can do when the server keeps no such list, or does not show it.
-pub fn how_to_turn_on(engine: Engine) -> &'static str {
+pub fn how_to_turn_on(engine: Engine) -> String {
     match engine {
         Engine::Postgres => {
-            "PostgreSQL keeps this list with an extension. Add pg_stat_statements to shared_preload_libraries, \
+            tr!(
+                "PostgreSQL keeps this list with an extension. Add pg_stat_statements to shared_preload_libraries, \
              restart the server, and run CREATE EXTENSION pg_stat_statements."
+            )
         }
         Engine::MySql => {
-            "MySQL keeps this list in performance_schema, and the login needs the right to read it."
+            tr!("MySQL keeps this list in performance_schema, and the login needs the right to read it.")
         }
-        _ => "ClickHouse keeps this list in system.query_log, and the login needs the right to read it.",
+        _ => tr!("ClickHouse keeps this list in system.query_log, and the login needs the right to read it."),
     }
 }
 
@@ -64,10 +76,8 @@ pub async fn read(server: &Server) -> Result<Vec<SlowQuery>> {
     let queries = result.rows.into_iter().filter_map(|row| {
         let mut values = row.into_iter().map(Option::unwrap_or_default);
         let mut next = || values.next().unwrap_or_default();
-        let (text, count, each, all) = (next(), next(), next(), next());
-        let times = if count == "1" { "Once".to_owned() } else { format!("{count} times") };
-        (!text.trim().is_empty())
-            .then(|| SlowQuery { text, detail: format!("{times}, {each} ms each, {all} ms in all") })
+        let query = SlowQuery { text: next(), runs: next(), each: next(), all: next() };
+        (!query.text.trim().is_empty()).then_some(query)
     });
     Ok(queries.collect())
 }

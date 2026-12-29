@@ -164,10 +164,12 @@ impl Store {
                 let content = match fs::read(&file) {
                     // Another window or program deleted it since the folder was listed.
                     Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-                    content => content.with_context(|| format!("Could not read {}", file.display()))?,
+                    content => {
+                        content.with_context(|| said!("Could not read %{file}", file = file.display()))?
+                    }
                 };
                 let entry: Entry = serde_json::from_slice(&content)
-                    .with_context(|| format!("{} is damaged", file.display()))?;
+                    .with_context(|| said!("%{file} is damaged", file = file.display()))?;
                 if !entry.is_over() {
                     entries.push(entry);
                 }
@@ -179,7 +181,7 @@ impl Store {
 
     pub fn entry(&self, id: &str) -> Result<Entry> {
         let entry = self.entries()?.into_iter().find(|entry| entry.id == id);
-        entry.context("The record of this change is gone")
+        entry.context(said!("The record of this change is gone"))
     }
 
     pub fn write_entry(&self, entry: &Entry) -> Result<()> {
@@ -238,8 +240,8 @@ impl Store {
 
     fn free_beyond_reserve(&self) -> Result<u64> {
         self.prepare_folder()?;
-        let free =
-            platform::free_space(&self.folder).context("Could not see how much of the disk is free")?;
+        let free = platform::free_space(&self.folder)
+            .context(said!("Could not see how much of the disk is free"))?;
         Ok(free.saturating_sub(STAYS_FREE))
     }
 
@@ -250,11 +252,11 @@ impl Store {
         let room = self.room()?;
         let path = self.file(id, UNFINISHED);
         let file = platform::private_file().write(true).create_new(true).open(&path);
-        let file = file.with_context(|| format!("Could not write {}", path.display()))?;
+        let file = file.with_context(|| said!("Could not write %{path}", path = path.display()))?;
         let limited = Limited { file, written: 0, room, next_look: BYTES_PER_LOOK, store: self.clone() };
         let recipients = std::iter::once(&recipient as &dyn age::Recipient);
         let encrypted = age::Encryptor::with_recipients(recipients)
-            .context("Could not encrypt the record")?
+            .context(said!("Could not encrypt the record"))?
             .wrap_output(limited)
             .map_err(describe)?;
         Ok(Writer {
@@ -271,17 +273,21 @@ impl Store {
 
     /// The lines of a finished record.
     pub fn read(&self, id: &str) -> Result<Reader> {
-        let file = File::open(self.file(id, RECORD)).context("The record of this change is gone")?;
+        let file = File::open(self.file(id, RECORD)).context(said!("The record of this change is gone"))?;
         Self::read_file(file)
     }
 
     fn read_file(file: File) -> Result<Reader> {
-        let key = saved_key(KEY_NAME)?
-            .with_context(|| format!("The key of the undo records is gone from the {SECRET_STORE}"))?;
+        let key = saved_key(KEY_NAME)?.with_context(|| {
+            said!("The key of the undo records is gone from the %{store}", store = tr!(SECRET_STORE))
+        })?;
         let decrypted = age::Decryptor::new_buffered(BufReader::new(file))
             .and_then(|decryptor| decryptor.decrypt(std::iter::once(&key as &dyn age::Identity)))
             .with_context(|| {
-                format!("The record of this change cannot be read with the key of {THIS_COMPUTER}")
+                tr!(
+                    "The record of this change cannot be read with the key of %{computer}",
+                    computer = tr!(THIS_COMPUTER)
+                )
             })?;
         Ok(Reader { input: BufReader::new(GzDecoder::new(Box::new(decrypted))) })
     }
@@ -293,7 +299,9 @@ impl Store {
     fn files(&self) -> Result<Vec<PathBuf>> {
         let found = match fs::read_dir(&self.folder) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-            found => found.with_context(|| format!("Could not read {}", self.folder.display()))?,
+            found => {
+                found.with_context(|| said!("Could not read %{folder}", folder = self.folder.display()))?
+            }
         };
         let mut files: Vec<PathBuf> = found.map(|file| Ok(file?.path())).collect::<io::Result<_>>()?;
         // The file that Windows locks lies here too, and is the only one without an ending.
@@ -303,13 +311,14 @@ impl Store {
 
     fn prepare_folder(&self) -> Result<()> {
         make_private_folder(&self.folder)?;
-        platform::leave_out_of_backups(&self.folder).context("Could not keep the records out of Time Machine")
+        platform::leave_out_of_backups(&self.folder)
+            .context(said!("Could not keep the records out of Time Machine"))
     }
 
     /// Without this a file can lose its name when the power goes.
     fn sync_folder(&self) -> Result<()> {
         platform::sync_folder(&self.folder)
-            .with_context(|| format!("Could not write to {}", self.folder.display()))
+            .with_context(|| said!("Could not write to %{folder}", folder = self.folder.display()))
     }
 }
 
@@ -324,25 +333,26 @@ pub struct Writer {
 
 impl Writer {
     pub fn line(&mut self, content: &impl Serialize) -> Result<()> {
-        let output = self.output.as_mut().context("The record is finished already")?;
+        let output = self.output.as_mut().context(said!("The record is finished already"))?;
         serde_json::to_writer(&mut *output, content).map_err(|error| describe(error.into()))?;
         output.write_all(b"\n").map_err(describe)
     }
 
     /// For lines that are only needed until the record itself is written. They are gone from the disk with the reader.
     pub fn read_back(mut self) -> Result<Reader> {
-        let output = self.output.take().context("The record is finished already")?;
+        let output = self.output.take().context(said!("The record is finished already"))?;
         output.finish().and_then(|encrypted| encrypted.finish()).map_err(describe)?;
         // Opened before the name goes away, which `drop` sees to.
-        Store::read_file(File::open(&self.path).context("Could not read the old rows again")?)
+        Store::read_file(File::open(&self.path).context(said!("Could not read the old rows again"))?)
     }
 
     /// Everything is on the disk when this returns, and the entry beside it says `Sent`.
     pub fn finish(mut self, mut entry: Entry) -> Result<Kept> {
-        let output = self.output.take().context("The record is finished already")?;
+        let output = self.output.take().context(said!("The record is finished already"))?;
         let limited = output.finish().and_then(|encrypted| encrypted.finish()).map_err(describe)?;
-        limited.file.sync_all().context("Could not write the record to the disk")?;
-        fs::rename(&self.path, self.store.file(&self.id, RECORD)).context("Could not name the record")?;
+        limited.file.sync_all().context(said!("Could not write the record to the disk"))?;
+        fs::rename(&self.path, self.store.file(&self.id, RECORD))
+            .context(said!("Could not name the record"))?;
         entry.bytes = limited.written;
         self.store.write_entry(&entry)?;
         Ok(Kept { id: self.id.clone() })
@@ -382,12 +392,14 @@ impl Reader {
     /// None at the end.
     pub fn line<T: for<'de> Deserialize<'de>>(&mut self) -> Result<Option<T>> {
         let mut line = Vec::new();
-        self.input.read_until(b'\n', &mut line).context("The record of this change is damaged")?;
+        self.input.read_until(b'\n', &mut line).context(said!("The record of this change is damaged"))?;
         if line.is_empty() {
             return Ok(None);
         }
         // The parser's error could repeat a value.
-        serde_json::from_slice(&line).map(Some).or_else(|_| bail!("The record of this change is damaged"))
+        serde_json::from_slice(&line)
+            .map(Some)
+            .or_else(|_| bail!(said!("The record of this change is damaged")))
     }
 }
 
@@ -423,7 +435,7 @@ impl Write for Limited {
 }
 
 fn no_room(room: u64) -> CannotBeKept {
-    let reason = format!("The old state takes more than the {} that are left for it.", size(room));
+    let reason = tr!("The old state takes more than the %{room} that are left for it.", room = size(room));
     CannotBeKept(Loss { reason, lost: Vec::new(), needs_room: true })
 }
 
@@ -439,7 +451,7 @@ pub fn size(bytes: u64) -> String {
         amount /= 1024.;
         unit = larger;
     }
-    if unit == UNITS[0] { format!("{bytes} bytes") } else { format!("{amount:.1} {unit}") }
+    if unit == UNITS[0] { tr!("%{bytes} bytes", bytes) } else { format!("{amount:.1} {unit}") }
 }
 
 /// Finds the limit again, which went through writers that only know their own errors.
@@ -450,13 +462,17 @@ pub(super) fn describe(error: io::Error) -> anyhow::Error {
     {
         return anyhow::Error::new(*limit);
     }
-    CannotBeKept::because("The record could not be written to the disk.").into()
+    CannotBeKept::because(tr!("The record could not be written to the disk.")).into()
 }
 
 fn saved_key(name: &str) -> Result<Option<pq::Identity>> {
     let Some(saved) = secrets::read_item(name)? else { return Ok(None) };
-    let key = pq::Identity::from_str(saved.expose())
-        .map_err(|_| anyhow::anyhow!("The key of the undo records in the {SECRET_STORE} is damaged"))?;
+    let key = pq::Identity::from_str(saved.expose()).map_err(|_| {
+        anyhow::anyhow!(said!(
+            "The key of the undo records in the %{store} is damaged",
+            store = tr!(SECRET_STORE)
+        ))
+    })?;
     Ok(Some(key))
 }
 
@@ -470,8 +486,9 @@ fn key_or_new_one(folder: &Path, name: &str) -> Result<pq::Identity> {
     }
     static MAKING: Mutex<()> = Mutex::new(());
     let _only_change = MAKING.lock().unwrap_or_else(PoisonError::into_inner);
-    let only_program = platform::lockable(folder).context("Could not open the folder of the records")?;
-    only_program.lock().context("Could not wait for another Swale")?;
+    let only_program =
+        platform::lockable(folder).context(said!("Could not open the folder of the records"))?;
+    only_program.lock().context(said!("Could not wait for another Swale"))?;
     if let Some(key) = saved_key(name)? {
         return Ok(key);
     }
@@ -483,7 +500,7 @@ fn key_or_new_one(folder: &Path, name: &str) -> Result<pq::Identity> {
 fn remove_if_there(file: &Path) -> Result<()> {
     match fs::remove_file(file) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => {
-            Err(error).with_context(|| format!("Could not delete {}", file.display()))
+            Err(error).with_context(|| said!("Could not delete %{file}", file = file.display()))
         }
         _ => Ok(()),
     }

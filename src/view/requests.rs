@@ -103,9 +103,9 @@ impl Requests {
     fn place(&self, connection_id: &str, database: &str) -> String {
         let connection = self.connections.iter().find(|connection| connection.id == connection_id);
         let Some(connection) = connection else { return String::new() };
-        let mut place = format!("{}, {}", visible(&connection.name), connection.environment_label());
+        let mut place = format!("{}, {}", visible(&connection.name), tr!(connection.environment_label()));
         if !database.is_empty() {
-            place = format!("{place}, database {}", visible(database));
+            place = tr!("%{place}, database %{database}", place, database = visible(database));
         }
         place
     }
@@ -139,27 +139,30 @@ impl Render for Requests {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let asks = self.asks.iter().enumerate().map(|(index, ask)| {
             let place = self.place(&ask.connection_id, &ask.database);
-            let title = format!("{} would like to read rows of {place}", visible(&ask.client));
+            let title =
+                tr!("%{client} would like to read rows of %{place}", client = visible(&ask.client), place);
             let (allowed, refused) = (ask.clone(), ask.clone());
-            let refuse = Button::new(("refuse-rows", index)).ghost().small().label("Refuse").on_click(
+            let refuse = Button::new(("refuse-rows", index)).ghost().small().label(tr!("Refuse")).on_click(
                 cx.listener(move |requests, _, window, cx| requests.answer(&refused, false, window, cx)),
             );
-            let allow = Button::new(("allow-rows", index)).outline().small().label("Allow once").on_click(
-                cx.listener(move |requests, _, window, cx| requests.answer(&allowed, true, window, cx)),
-            );
+            let allow =
+                Button::new(("allow-rows", index)).outline().small().label(tr!("Allow once")).on_click(
+                    cx.listener(move |requests, _, window, cx| requests.answer(&allowed, true, window, cx)),
+                );
             self.row(("asked", index).into(), title, &ask.wanted, [refuse, allow], cx)
         });
         let proposals = self.proposals.iter().enumerate().map(|(index, proposal)| {
             let place = self.place(&proposal.connection_id, &proposal.database);
             let (client, reason) = (visible(&proposal.client), visible(&proposal.reason));
-            let title = format!("{client} proposes a change to {place}: {reason}");
+            let title = tr!("%{client} proposes a change to %{place}: %{reason}", client, place, reason);
             let (reviewed, dropped) = (proposal.clone(), proposal.clone());
-            let refuse = Button::new(("drop-change", index)).ghost().small().label("Drop").on_click(
+            let refuse = Button::new(("drop-change", index)).ghost().small().label(tr!("Drop")).on_click(
                 cx.listener(move |requests, _, window, cx| requests.drop_proposal(&dropped, window, cx)),
             );
-            let review = Button::new(("review-change", index)).outline().small().label("Review").on_click(
-                cx.listener(move |requests, _, window, cx| requests.review(reviewed.clone(), window, cx)),
-            );
+            let review =
+                Button::new(("review-change", index)).outline().small().label(tr!("Review")).on_click(
+                    cx.listener(move |requests, _, window, cx| requests.review(reviewed.clone(), window, cx)),
+                );
             self.row(("proposed", index).into(), title, &proposal.statement, [refuse, review], cx)
         });
         let rows: Vec<Div> = asks.chain(proposals).collect();

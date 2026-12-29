@@ -78,12 +78,12 @@ impl Covers {
         }
     }
 
-    fn label(self) -> &'static str {
+    fn label(self) -> String {
         match self {
-            Self::Database => "Database",
-            Self::Schema => "Schema",
-            Self::AllTables => "All tables of a schema",
-            Self::Table => "Table",
+            Self::Database => tr!("Database"),
+            Self::Schema => tr!("Schema"),
+            Self::AllTables => tr!("All tables of a schema"),
+            Self::Table => tr!("Table"),
         }
     }
 }
@@ -112,9 +112,10 @@ pub struct UsersView {
 impl UsersView {
     pub fn new(server: Arc<Server>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (name, naming) = text_field("", "swale_reader", window, cx, |_: &mut Self, cx| cx.notify());
-        let (host, hosting) = text_field("%", "% for anywhere", window, cx, |_: &mut Self, cx| cx.notify());
+        let (host, hosting) =
+            text_field("%", tr!("% for anywhere"), window, cx, |_: &mut Self, cx| cx.notify());
         let (password, typing) =
-            text_field("", "At least 12 characters", window, cx, |_: &mut Self, cx| cx.notify());
+            text_field("", tr!("At least 12 characters"), window, cx, |_: &mut Self, cx| cx.notify());
         password.update(cx, |password, cx| password.set_masked(true, window, cx));
         let grid = cx.new(|cx| new_grid_state(window, cx));
         let mut view = Self {
@@ -299,7 +300,7 @@ impl UsersView {
     }
 
     fn scope(&self) -> Result<Scope> {
-        ensure!(!self.object.is_empty(), "Choose what the right is about");
+        ensure!(!self.object.is_empty(), said!("Choose what the right is about"));
         let name = self.object.clone();
         Ok(match self.covers {
             Covers::Database => Scope::Database(name),
@@ -347,7 +348,7 @@ impl UsersView {
 
     fn render_list(&self, users: &[User], cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let new =
-            |id: &'static str, label: &'static str, purpose: Purpose| {
+            |id: &'static str, label: String, purpose: Purpose| {
                 Button::new(id).ghost().small().label(label).on_click(
                     cx.listener(move |view, _, window, cx| view.open(Detail::New(purpose), window, cx)),
                 )
@@ -358,9 +359,9 @@ impl UsersView {
         let rows = users.iter().enumerate().map(|(index, user)| {
             let is_open = matches!(&self.detail, Detail::User(open) if open == user);
             let kind = match user {
-                User { is_administrator: true, .. } => "Administrator",
-                User { can_login: false, .. } => "Role",
-                _ => "",
+                User { is_administrator: true, .. } => tr!("Administrator"),
+                User { can_login: false, .. } => tr!("Role"),
+                _ => String::new(),
             };
             let opened = user.clone();
             let row = h_flex()
@@ -385,9 +386,9 @@ impl UsersView {
                 }));
             if is_open { row.bg(selected_color) } else { row }
         });
-        let header = bar(cx).child(new("new-user", "New user", Purpose::Plain)).child(new(
+        let header = bar(cx).child(new("new-user", tr!("New user"), Purpose::Plain)).child(new(
             "new-reader",
-            "New read-only user",
+            tr!("New read-only user"),
             Purpose::ReadOnly,
         ));
         v_flex()
@@ -400,7 +401,7 @@ impl UsersView {
 
     fn render_password(&self, cx: &mut Context<Self>) -> Div {
         let has_password = !self.password.read(cx).value().is_empty();
-        let password = Input::new(&self.password).id("new-password").aria_label("Password").small();
+        let password = Input::new(&self.password).id("new-password").aria_label(tr!("Password")).small();
         h_flex()
             .gap_2()
             .child(if self.shows_password { password } else { password.mask_toggle() })
@@ -408,14 +409,14 @@ impl UsersView {
                 Button::new("generate")
                     .outline()
                     .small()
-                    .label("Generate")
+                    .label(tr!("Generate"))
                     .on_click(cx.listener(|view, _, window, cx| view.generate_password(window, cx))),
             )
             .child(
                 Button::new("copy-password")
                     .outline()
                     .small()
-                    .label("Copy")
+                    .label(tr!("Copy"))
                     .disabled(!has_password)
                     .on_click(cx.listener(|view, _, window, cx| view.copy_password(window, cx))),
             )
@@ -424,26 +425,27 @@ impl UsersView {
     fn render_new(&self, purpose: Purpose, cx: &mut Context<Self>) -> AnyElement {
         let database = self.known.as_ref().map(|known| known.database.clone()).unwrap_or_default();
         let note = match purpose {
-            Purpose::Plain => "Can log in and do nothing else until you grant it rights.".to_owned(),
+            Purpose::Plain => tr!("Can log in and do nothing else until you grant it rights."),
             Purpose::ReadOnly => {
-                format!(
-                    "Reads every table of {database}, later ones included, and the server refuses its writes."
+                tr!(
+                    "Reads every table of %{database}, later ones included, and the server refuses its writes.",
+                    database
                 )
             }
         };
         let host = (self.engine() == Engine::MySql).then(|| {
             field()
-                .label("Connects from")
-                .child(Input::new(&self.host).id("user-host").aria_label("Host").small())
+                .label(tr!("Connects from"))
+                .child(Input::new(&self.host).id("user-host").aria_label(tr!("Host")).small())
         });
         let form = v_form()
             .child(
                 field()
-                    .label("Name")
-                    .child(Input::new(&self.name).id("user-name").aria_label("Name").small()),
+                    .label(tr!("Name"))
+                    .child(Input::new(&self.name).id("user-name").aria_label(tr!("Name")).small()),
             )
             .children(host)
-            .child(field().label("Password").child(self.render_password(cx)));
+            .child(field().label(tr!("Password")).child(self.render_password(cx)));
         let everyone = self
             .everyone
             .iter()
@@ -451,7 +453,7 @@ impl UsersView {
         let review = Button::new("create-user")
             .primary()
             .small()
-            .label("Review")
+            .label(tr!("Review"))
             .on_click(cx.listener(move |view, _, window, cx| view.create(purpose, window, cx)));
         v_flex()
             .p_3()
@@ -470,8 +472,11 @@ impl UsersView {
     }
 
     fn render_user(&self, user: &User, cx: &mut Context<Self>) -> AnyElement {
-        let member_of =
-            if user.member_of.is_empty() { String::new() } else { format!("Member of {}", user.member_of) };
+        let member_of = if user.member_of.is_empty() {
+            String::new()
+        } else {
+            tr!("Member of %{roles}", roles = user.member_of)
+        };
         let header = bar(cx)
             .child(user.label())
             .child(div().text_color(cx.theme().muted_foreground).child(member_of))
@@ -480,16 +485,16 @@ impl UsersView {
                 Button::new("drop-user")
                     .ghost()
                     .small()
-                    .label("Drop")
+                    .label(tr!("Drop"))
                     .on_click(cx.listener(|view, _, window, cx| view.drop_user(window, cx))),
             );
         let has_password = !self.password.read(cx).value().is_empty();
-        let password = v_flex().gap_1().child(heading("New password", cx)).child(
+        let password = v_flex().gap_1().child(heading(tr!("New password"), cx)).child(
             self.render_password(cx).child(
                 Button::new("change-password")
                     .outline()
                     .small()
-                    .label("Review")
+                    .label(tr!("Review"))
                     .disabled(!has_password)
                     .on_click(cx.listener(|view, _, window, cx| view.change_password(window, cx))),
             ),
@@ -541,7 +546,7 @@ impl UsersView {
                 }),
             )
         });
-        let change = |id: &'static str, label: &'static str, given: Given| {
+        let change = |id: &'static str, label: String, given: Given| {
             Button::new(id)
                 .outline()
                 .small()
@@ -551,7 +556,7 @@ impl UsersView {
         };
         v_flex()
             .gap_2()
-            .child(heading("Rights", cx))
+            .child(heading(tr!("Rights"), cx))
             .child(
                 h_flex()
                     .gap_2()
@@ -559,9 +564,9 @@ impl UsersView {
                     .child(object),
             )
             .child(h_flex().flex_wrap().gap_x_4().gap_y_2().children(choices))
-            .child(h_flex().gap_2().child(change("grant", "Grant", Given::Grant)).child(change(
+            .child(h_flex().gap_2().child(change("grant", tr!("Grant"), Given::Grant)).child(change(
                 "revoke",
-                "Revoke",
+                tr!("Revoke"),
                 Given::Revoke,
             )))
     }
@@ -574,7 +579,7 @@ impl Render for UsersView {
         };
         let detail = match &self.detail {
             Detail::Nothing => {
-                message("Nobody is open", "Choose a user to see and change what they may do.", cx)
+                message(tr!("Nobody is open"), tr!("Choose a user to see and change what they may do."), cx)
                     .into_any_element()
             }
             Detail::New(purpose) => self.render_new(*purpose, cx),

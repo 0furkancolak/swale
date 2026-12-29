@@ -40,7 +40,7 @@ pub async fn function_statement(server: &Server, object: &Object) -> Result<Stri
     let kind = if object.id.starts_with("PROCEDURE ") { "PROCEDURE" } else { "FUNCTION" };
     let query = format!("SHOW CREATE {kind} {}.{}", backtick(&object.schema), backtick(&object.name));
     let [_name, _sql_mode, statement, _client, _connection, _database] =
-        read(server, &query).await?.pop().context("It no longer exists")?;
+        read(server, &query).await?.pop().context(said!("It no longer exists"))?;
     if statement.is_empty() {
         return Ok("-- This login may not read the source.".into());
     }
@@ -141,11 +141,15 @@ pub async fn describe_relation(server: &Server, relation: &Relation) -> Result<S
 async fn create_statement(server: &Server, relation: &Relation) -> Result<String> {
     let name = format!("{}.{}", backtick(&relation.schema), backtick(&relation.name));
     if relation.kind == RelationKind::View {
-        let [_name, statement, _client, _connection] =
-            read(server, &format!("SHOW CREATE VIEW {name}")).await?.pop().context("It no longer exists")?;
+        let [_name, statement, _client, _connection] = read(server, &format!("SHOW CREATE VIEW {name}"))
+            .await?
+            .pop()
+            .context(said!("It no longer exists"))?;
         return Ok(statement);
     }
-    let [_name, statement] =
-        read(server, &format!("SHOW CREATE TABLE {name}")).await?.pop().context("It no longer exists")?;
+    let [_name, statement] = read(server, &format!("SHOW CREATE TABLE {name}"))
+        .await?
+        .pop()
+        .context(said!("It no longer exists"))?;
     Ok(statement)
 }

@@ -138,15 +138,16 @@ async fn look_inside(
     let no = |reason: String| Ok((Verdict::No(reason), None));
     let entry = store.entry(id)?;
     if !entry.is_kept {
-        return no("This change was made without a record.".into());
+        return no(tr!("This change was made without a record."));
     }
     if entry.state != State::Done {
-        return no("This change was taken back already, or it is not known whether it happened.".into());
+        return no(tr!("This change was taken back already, or it is not known whether it happened."));
     }
     set_exact(session, true).await?;
-    let mut header = store.read(id)?.line::<Header>()?.context("The record of this change is empty")?;
+    let mut header =
+        store.read(id)?.line::<Header>()?.context(said!("The record of this change is empty"))?;
     if (&header.connection_id, &header.database) != (&entry.connection_id, &entry.database) {
-        return no("The record of this change belongs to another database.".into());
+        return no(tr!("The record of this change belongs to another database."));
     }
     if let Some(structure) = header.structure.clone() {
         let database = match &mut header.structure {
@@ -261,11 +262,11 @@ async fn look_inside(
         !later.is_kept && later.tables.as_ref().is_none_or(|tables| tables.iter().any(touches))
     });
     no(if has_later_without_record {
-        "A later change to these rows was made without a record.".into()
+        tr!("A later change to these rows was made without a record.")
     } else if found.is_incomplete {
-        "Somebody else changed too many of these rows since.".into()
+        tr!("Somebody else changed too many of these rows since.")
     } else {
-        "Somebody else changed all of these rows since.".into()
+        tr!("Somebody else changed all of these rows since.")
     })
 }
 
@@ -287,9 +288,9 @@ async fn look_together(
     let mut combined = Combined::default();
     for id in &ids {
         let mut reader = store.read(id)?;
-        let header = reader.line::<Header>()?.context("The record of this change is empty")?;
+        let header = reader.line::<Header>()?.context(said!("The record of this change is empty"))?;
         if (&header.connection_id, &header.database) != (&entry.connection_id, &entry.database) {
-            return no("The record of a later change belongs to another database.");
+            return no(&tr!("The record of a later change belongs to another database."));
         }
         let mut places = Vec::new();
         for table in header.tables {
@@ -298,10 +299,10 @@ async fn look_together(
                 .position(|known| known.kept.schema == table.schema && known.kept.name == table.name);
             places.push(match known {
                 Some(place) if facts[place].kept == table => place,
-                Some(_) => return no("One of these tables was changed since."),
+                Some(_) => return no(&tr!("One of these tables was changed since.")),
                 None => {
                     let read = same_tables(session, std::slice::from_ref(&table)).await;
-                    let Ok(read) = read else { return no("One of these tables was changed since.") };
+                    let Ok(read) = read else { return no(&tr!("One of these tables was changed since.")) };
                     facts.extend(read);
                     facts.len() - 1
                 }
@@ -310,7 +311,7 @@ async fn look_together(
         while let Some(mut row) = reader.line::<KeptRow>()? {
             row.table = places[row.table];
             if !combined.add(row)? {
-                return no("Somebody else changed some of these rows in between.");
+                return no(&tr!("Somebody else changed some of these rows in between."));
             }
         }
     }
@@ -325,7 +326,7 @@ async fn look_together(
     }
     let first = found.settle_referrals(&tables, Rows::Combined(rows.clone().into_iter()))?;
     if found.count > 0 {
-        return no("Swale changed these rows again later, and somebody else changed some of them too.");
+        return no(&tr!("Swale changed these rows again later, and somebody else changed some of them too."));
     }
     let count = rows.len() as u64;
     let way = Way {
@@ -368,7 +369,7 @@ pub(super) async fn same_tables(
             },
         };
         if now.kept != *table {
-            bail!(OtherShape(format!("{} has other columns or another key now.", table.name)));
+            bail!(OtherShape(tr!("%{table} has other columns or another key now.", table = table.name)));
         }
         found.push(now);
     }
@@ -469,7 +470,7 @@ async fn compare(
         let keys: Vec<Vec<String>> = rows.iter().filter_map(|(row, _)| row.present_key().cloned()).collect();
         let now = rows_by_key(session, &table.kept, &keys, Lock::No).await?;
         for (row, place) in rows {
-            let key = row.present_key().context("A row of the record has no key")?.clone();
+            let key = row.present_key().context(said!("A row of the record has no key"))?.clone();
             let own = touched(&table.kept, key.clone());
             if now.get(&key).map(Fingerprint::of) != row.after {
                 found.add(place, [own]);
@@ -551,7 +552,7 @@ fn depending(
             continue;
         }
         let mut reader = store.read(&entry.id)?;
-        let header = reader.line::<Header>()?.context("The record of this change is empty")?;
+        let header = reader.line::<Header>()?.context(said!("The record of this change is empty"))?;
         if header.structure.is_some() {
             // Its lines are no rows. The table looks as before, so somebody took it back by other means.
             continue;
@@ -586,11 +587,11 @@ struct Combined {
 impl Combined {
     /// False when somebody else changed the row between two of the changes.
     fn add(&mut self, older: KeptRow) -> Result<bool> {
-        let key = older.present_key().context("A row of the record has no key")?.clone();
+        let key = older.present_key().context(said!("A row of the record has no key"))?.clone();
         self.bytes +=
             older.old.iter().filter_map(|(_, value)| value.as_ref()).map(String::len).sum::<usize>();
         if self.rows.len() >= MAX_COMBINED_ROWS || self.bytes > MAX_COMBINED_BYTES {
-            bail!("These changes on top of each other are too large to take back in one step");
+            bail!(said!("These changes on top of each other are too large to take back in one step"));
         }
         let combined = match self.rows.remove(&(older.table, key)) {
             Some(newer) if newer.before != older.after => return Ok(false),
@@ -684,7 +685,7 @@ enum Rows {
 impl Rows {
     fn of_record(store: &Store, id: &str, without: HashSet<u64>) -> Result<Self> {
         let mut reader = store.read(id)?;
-        reader.line::<Header>()?.context("The record of this change is empty")?;
+        reader.line::<Header>()?.context(said!("The record of this change is empty"))?;
         Ok(Self::Record { reader, next_place: 0, without })
     }
 
@@ -692,7 +693,7 @@ impl Rows {
         match source {
             Source::Record { store, id, without } => Self::of_record(store, id, without.clone()),
             Source::Combined(rows) => Ok(Self::Combined(rows.clone().into_iter())),
-            Source::Structure { .. } => bail!("This change is not about rows"),
+            Source::Structure { .. } => bail!(said!("This change is not about rows")),
         }
     }
 
@@ -810,7 +811,7 @@ pub(super) fn statements(
 ) -> Result<Vec<String>> {
     let name = effects::table_name(dialect, table);
     let key_condition = |key: &Option<Vec<String>>| -> Result<String> {
-        let key = key.as_ref().context("A row of the record has no key")?;
+        let key = key.as_ref().context(said!("A row of the record has no key"))?;
         effects::own_key_condition(dialect, table, key)
     };
     let literal = |column: usize, value: &Option<String>| match value {
@@ -948,7 +949,7 @@ async fn go_inside<'a>(
         for (row, key) in batch.iter().zip(&keys) {
             let is_as_left = now.get(key).map(Fingerprint::of) == row.after;
             if !is_as_left {
-                bail!(CHANGED_MEANWHILE);
+                bail!(said!(CHANGED_MEANWHILE));
             }
             // Those that go away with it are gone already.
             if row.kind == Kind::Inserted {
@@ -957,7 +958,7 @@ async fn go_inside<'a>(
                     (&other.0, &other.1) != (&table.kept.schema, &table.kept.name) || !keys.contains(&other.2)
                 };
                 if others.iter().any(batch_keeps) {
-                    bail!(CHANGED_MEANWHILE);
+                    bail!(said!(CHANGED_MEANWHILE));
                 }
             }
         }
@@ -968,9 +969,11 @@ async fn go_inside<'a>(
             all.add(statement);
             let hit_rows = session.execute(statement).await?;
             if hit_rows != rows_per_statement as u64 {
-                bail!(
-                    "The server changed {hit_rows} rows instead of {rows_per_statement}, so nothing was undone"
-                );
+                bail!(said!(
+                    "The server changed %{hit_rows} rows instead of %{rows_per_statement}, so nothing was undone",
+                    hit_rows,
+                    rows_per_statement
+                ));
             }
         }
 
@@ -980,7 +983,10 @@ async fn go_inside<'a>(
             let restored: Option<Row> = row.key_before.as_ref().and_then(|key| back.remove(key));
             // A trigger may change what is written, and the review said so.
             if restored.as_ref().map(Fingerprint::of) != row.before && !table.has_triggers {
-                bail!("A row of {} did not come back as it was, so nothing was undone", table.kept.name);
+                bail!(said!(
+                    "A row of %{kept} did not come back as it was, so nothing was undone",
+                    kept = table.kept.name
+                ));
             }
             let kept = match (now.remove(key), restored) {
                 (Some(before), None) => Some(KeptRow::of_deletion(place, &table.kept, before)),
@@ -992,7 +998,10 @@ async fn go_inside<'a>(
                     KeptRow::of_update(place, kind, &table.kept, before, &after)
                 }
                 (None, None) => {
-                    bail!("A row of {} did not come back, so nothing was undone", table.kept.name)
+                    bail!(said!(
+                        "A row of %{kept} did not come back, so nothing was undone",
+                        kept = table.kept.name
+                    ))
                 }
             };
             if let (Some(record), Some(kept)) = (&mut own_record, kept) {
@@ -1002,13 +1011,13 @@ async fn go_inside<'a>(
     }
     let digest: [u8; 32] = all.finish();
     if digest != approved.digest {
-        bail!("The statements are no longer the ones that were approved, so nothing was undone");
+        bail!(said!("The statements are no longer the ones that were approved, so nothing was undone"));
     }
     keeping.finish_record(own_record, &way.ids)
 }
 
 pub(super) const CHANGED_MEANWHILE: &str =
-    "Somebody changed this in the meantime, so nothing was undone. Look again";
+    phrase!("Somebody changed this in the meantime, so nothing was undone. Look again");
 
 /// Finds out what became of a change that Swale did not see the end of. Returns None while nobody can know.
 pub async fn settle(session: &mut impl SqlSession, store: &Store, entry: &Entry) -> Result<Option<State>> {
@@ -1049,7 +1058,7 @@ pub async fn settle(session: &mut impl SqlSession, store: &Store, entry: &Entry)
 async fn happened(session: &mut impl SqlSession, store: &Store, id: &str) -> Result<bool> {
     set_exact(session, true).await?;
     let mut reader = store.read(id)?;
-    let header = reader.line::<Header>()?.context("The record of this change is empty")?;
+    let header = reader.line::<Header>()?.context(said!("The record of this change is empty"))?;
     if header.structure.is_some() {
         return Ok(structure::is_as_left(session, &header).await?.is_none());
     }

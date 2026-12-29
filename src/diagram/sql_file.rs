@@ -56,7 +56,7 @@ pub fn read_sql(source: &str) -> Result<FromSql> {
         reader.read_statement(&statement);
     }
     if reader.design.tables.is_empty() {
-        bail!("There is no CREATE TABLE in this file that Swale can read");
+        bail!(said!("There is no CREATE TABLE in this file that Swale can read"));
     }
     reader.finish(is_mysql);
     Ok(FromSql { design: reader.design, notices: reader.notices })
@@ -354,7 +354,7 @@ impl<'a> Reader<'a> {
         };
         if !is_read && builds {
             let start: Vec<_> = tokens.iter().take(6).map(|token| token.text).collect();
-            self.notices.push(format!("Left out: {} …", start.join(" ")));
+            self.notices.push(tr!("Left out: %{start} …", start = start.join(" ")));
         }
     }
 
@@ -431,7 +431,7 @@ impl<'a> Reader<'a> {
         let is_other = ["fulltext", "spatial", "exclude", "like"].iter().any(|word| walk.is_next(&[word]));
         let name = walk.take_word().filter(|_| !is_other);
         let Some(name) = name else {
-            self.notices.push(format!("Left out of {}: {}", table.name, walk.rest()));
+            self.notices.push(tr!("Left out of %{table}: %{rest}", table = table.name, rest = walk.rest()));
             return;
         };
         let written_type = walk.take_type();
@@ -483,7 +483,11 @@ impl<'a> Reader<'a> {
         if walk.take_words(&["identity"]) {
             column.increments = true;
         } else {
-            self.notices.push(format!("{table}.{} is calculated, which a design does not say", column.name));
+            self.notices.push(tr!(
+                "%{table}.%{column} is calculated, which a design does not say",
+                table,
+                column = column.name
+            ));
         }
         walk.skip();
     }
@@ -619,7 +623,11 @@ impl<'a> Reader<'a> {
         design.relations.retain_mut(|relation| {
             let Some(other) = find(&relation.to.table) else {
                 let (from, to) = (&relation.from.table, &relation.to.table);
-                notices.push(format!("The relation from {from} leads to {to}, which is not in the file"));
+                notices.push(tr!(
+                    "The relation from %{from} leads to %{to}, which is not in the file",
+                    from,
+                    to
+                ));
                 return false;
             };
             if relation.to.columns.is_empty() {

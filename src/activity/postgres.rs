@@ -46,7 +46,7 @@ pub(super) const SESSIONS: &str = "
 
 pub async fn read(server: &Server) -> Result<Activity> {
     let result = server.run(SESSIONS, MAX_SESSIONS).await?;
-    let totals = Values::of(&result).next().context("The server did not describe its sessions")?;
+    let totals = Values::of(&result).next().context(said!("The server did not describe its sessions"))?;
     let hidden = totals.number("hidden")?;
     let sessions: Vec<Session> = Values::of(&result).filter_map(|values| read_session(&values)).collect();
 
@@ -60,15 +60,19 @@ pub async fn read(server: &Server) -> Result<Activity> {
         notes.push(hidden_sessions_note(hidden));
     }
     if visible > sessions.len() as u64 {
-        notes.push(format!("The {} busiest of {visible} sessions are listed.", sessions.len()));
+        notes.push(tr!(
+            "The %{count} busiest of %{visible} sessions are listed.",
+            count = sessions.len(),
+            visible
+        ));
     }
     Ok(Activity {
         figures: vec![
-            Figure::used("Connections", totals.number("used")?, totals.number("max_connections")?),
-            Figure::new("Active", totals.number("active")?),
-            Figure::unwanted("Waiting for a lock", totals.number("waiting")?),
-            Figure::new("Idle in transaction", totals.number("idle_in_transaction")?),
-            Figure::new("Idle", totals.number("idle")?),
+            Figure::used(tr!("Connections"), totals.number("used")?, totals.number("max_connections")?),
+            Figure::new(tr!("Active"), totals.number("active")?),
+            Figure::unwanted(tr!("Waiting for a lock"), totals.number("waiting")?),
+            Figure::new(tr!("Idle in transaction"), totals.number("idle_in_transaction")?),
+            Figure::new(tr!("Idle"), totals.number("idle")?),
         ],
         sessions: Some(sessions),
         notes,

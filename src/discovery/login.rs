@@ -67,13 +67,14 @@ pub enum NotLoggedIn {
 
 impl fmt::Display for NotLoggedIn {
     fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
-        match self {
+        let text = match self {
             Self::NoAnswer { address } => {
-                write!(formatter, "Nothing answers at {address}. The database may still be starting.")
+                tr!("Nothing answers at %{address}. The database may still be starting.", address)
             }
-            Self::NeedsPassword { name } => write!(formatter, "{name} needs a password."),
-            Self::Failed { reason } => write!(formatter, "Logging in did not work: {reason}"),
-        }
+            Self::NeedsPassword { name } => tr!("%{name} needs a password.", name),
+            Self::Failed { reason } => tr!("Logging in did not work: %{reason}", reason),
+        };
+        formatter.write_str(&text)
     }
 }
 

@@ -66,7 +66,7 @@ pub struct Redis {
 
 impl Redis {
     pub async fn connect(url: &str, password: Option<&str>) -> Result<Self> {
-        let mut url = Url::parse(url).context("This is not a valid connection URL")?;
+        let mut url = Url::parse(url).context(said!("This is not a valid connection URL"))?;
         // The client reads "#insecure" as permission to skip the certificate check.
         url.set_fragment(None);
         let info = url.into_connection_info().map_err(describe)?;
@@ -149,7 +149,7 @@ impl Redis {
             column(KEY, "string", false),
             column(KIND, "string", false),
             column(TTL, "seconds", true),
-            column("size", "bytes in memory", true),
+            column("size", &tr!("bytes in memory"), true),
             column(VALUE, "preview", false),
         ];
         let key = vec![KeyColumn { name: KEY.into(), data_type: "string".into() }];
@@ -166,7 +166,7 @@ impl Redis {
             let start = match position {
                 Position::Start => "0",
                 Position::Cursor(cursor) => cursor,
-                _ => bail!("Redis pages start from a cursor"),
+                _ => bail!(said!("Redis pages start from a cursor")),
             };
             let (keys, next) = self.scan(selection.filter.trim(), start).await?;
             let mut rows = self.describe_keys(&keys).await?;
@@ -200,32 +200,35 @@ impl Redis {
         let rules = table.columns.iter().map(|column| match column.name.as_str() {
             TTL => ColumnRules { accepts_null: true, ..ColumnRules::default() },
             VALUE => ColumnRules { is_preview: true, ..ColumnRules::default() },
-            KEY => locked("Rename a key with RENAME in the query screen."),
-            _ => locked("The server works this out from the value."),
+            KEY => locked(&tr!("Rename a key with RENAME in the query screen.")),
+            _ => locked(&tr!("The server works this out from the value.")),
         });
         Ok(Access::Editable(EditRules { columns: rules.collect(), can_add_rows: false }))
     }
 
     /// A string as it is, and a hash as a JSON object.
     pub async fn whole_value(&self, table: &Table, key: &[String], column: usize) -> Result<Option<String>> {
-        let key = key.first().context("The row has no key")?.as_bytes();
+        let key = key.first().context(said!("The row has no key"))?.as_bytes();
         if table.columns[column].name != VALUE {
-            bail!("Only a value can be long here");
+            bail!(said!("Only a value can be long here"));
         }
         let kind: String = self.ask(cmd("TYPE").arg(key)).await?;
         let value = match kind.as_str() {
-            "none" => bail!("This key is gone, or its name is not plain text"),
+            "none" => bail!(said!("This key is gone, or its name is not plain text")),
             "string" => {
                 let bytes: u64 = self.ask(cmd("STRLEN").arg(key)).await?;
                 if bytes > (edit::MAX_VALUE_CHARS * MAX_CHAR_BYTES) as u64 {
-                    bail!("This value is too long to edit it here");
+                    bail!(said!("This value is too long to edit it here"));
                 }
                 plain_text(self.ask(cmd("GET").arg(key)).await?)?
             }
             "hash" => {
                 let count: usize = self.ask(cmd("HLEN").arg(key)).await?;
                 if count > MAX_EDITED_FIELDS {
-                    bail!("This hash has more than {MAX_EDITED_FIELDS} fields, too many to edit them here");
+                    bail!(said!(
+                        "This hash has more than %{most} fields, too many to edit them here",
+                        most = MAX_EDITED_FIELDS
+                    ));
                 }
                 let mut fields = BTreeMap::new();
                 for (name, value) in self.pairs_of("HSCAN", key).await? {
@@ -233,7 +236,9 @@ impl Redis {
                 }
                 serde_json::to_string_pretty(&fields)?
             }
-            other => bail!("A {other} cannot be edited here. Use its commands in the query screen"),
+            other => {
+                bail!(said!("A %{other} cannot be edited here. Use its commands in the query screen", other))
+            }
         };
         edit::refuse_too_long(Some(&value))?;
         Ok(Some(value))
@@ -265,7 +270,7 @@ impl Redis {
             if is_broken { error.context(edit::OUTCOME_UNKNOWN) } else { error }
         })?;
         if applied.is_none() {
-            bail!("A key was changed on the server while saving, so nothing was saved. Try again");
+            bail!(said!("A key was changed on the server while saving, so nothing was saved. Try again"));
         }
         let mut stored = Vec::new();
         for change in changes {
@@ -278,7 +283,7 @@ impl Redis {
     }
 
     async fn describe_key(&self, key: &[String]) -> Result<Option<Row>> {
-        let key = key.first().context("The row has no key")?;
+        let key = key.first().context(said!("The row has no key"))?;
         let rows = self.describe_keys(&[key.clone().into_bytes()]).await?;
         Ok(rows.into_iter().next().map(|(_, row)| row))
     }
@@ -287,7 +292,7 @@ impl Redis {
         let row = changed_row(change)?;
         let name = edit::name_of(table, change);
         let Some(now) = self.describe_key(&row.key).await? else {
-            bail!("{name} no longer exists on the server, so nothing was saved");
+            bail!(said!("%{name} no longer exists on the server, so nothing was saved", name));
         };
         let edited: &[NewCell] = if let Change::Update { cells, .. } = change { cells } else { &[] };
         for (index, column) in table.columns.iter().enumerate() {
@@ -302,10 +307,11 @@ impl Redis {
                 _ => true,
             };
             if !is_same {
-                bail!(
-                    "{name} was changed on the server meanwhile, so nothing was saved. See its {}",
-                    column.name
-                );
+                bail!(said!(
+                    "%{name} was changed on the server meanwhile, so nothing was saved. See its %{column}",
+                    name,
+                    column = column.name
+                ));
             }
         }
         Ok(())
@@ -432,7 +438,7 @@ impl Redis {
         let mut cancelled = pin!(self.cancelled.notified());
         poll_fn(|context| {
             if cancelled.as_mut().poll(context).is_ready() {
-                return Poll::Ready(Err(anyhow!("Cancelled")));
+                return Poll::Ready(Err(anyhow!(said!("Cancelled"))));
             }
             work.as_mut().poll(context)
         })
@@ -526,7 +532,7 @@ impl Redis {
             if facts.preview_fits(length) {
                 preview_text(&facts.kind, length, preview)
             } else {
-                Some(format!("{length} items, too large to preview"))
+                Some(tr!("%{length} items, too large to preview", length))
             }
         });
         Ok(values.collect())
@@ -534,10 +540,10 @@ impl Redis {
 
     /// Lets through what the server itself calls read-only, or also what it lists as writing.
     async fn refuse_unsafe(&self, words: &[Vec<u8>], allowed: Allowed) -> Result<()> {
-        let Some(name) = words.first() else { bail!("Type a command, for example GET user:1") };
+        let Some(name) = words.first() else { bail!(said!("Type a command, for example GET user:1")) };
         let shown_name = readable(name).to_uppercase();
         if shown_name == "KEYS" {
-            bail!("KEYS stops the server while it reads every key. Filter the key list instead");
+            bail!(said!("KEYS stops the server while it reads every key. Filter the key list instead"));
         }
         let mut question = cmd("COMMAND");
         question.arg("INFO").arg(name.as_slice());
@@ -547,10 +553,13 @@ impl Redis {
         let answers: Vec<Value> = self.ask(&question).await?;
         // "OBJECT" says nothing about "OBJECT ENCODING", so the more precise answer counts.
         let Some(command) = answers.iter().filter_map(CommandInfo::read).next_back() else {
-            bail!("The server does not know the command {shown_name}");
+            bail!(said!("The server does not know the command %{shown_name}", shown_name));
         };
         if command.categories.iter().any(|category| REFUSED_CATEGORIES.contains(&category.as_str())) {
-            bail!("{shown_name} was not sent, because it can block the connection or change its state");
+            bail!(said!(
+                "%{shown_name} was not sent, because it can block the connection or change its state",
+                shown_name
+            ));
         }
         let has_flag = |wanted: &str| command.flags.iter().any(|flag| flag == wanted);
         if has_flag("readonly") {
@@ -559,9 +568,12 @@ impl Redis {
         match allowed {
             Allowed::Changing if has_flag("write") => Ok(()),
             Allowed::Reading if has_flag("write") => {
-                bail!("{shown_name} was not sent, because it changes data")
+                bail!(said!("%{shown_name} was not sent, because it changes data", shown_name))
             }
-            _ => bail!("{shown_name} was not sent, because the server does not list it as read-only"),
+            _ => bail!(said!(
+                "%{shown_name} was not sent, because the server does not list it as read-only",
+                shown_name
+            )),
         }
     }
 
@@ -620,7 +632,7 @@ fn locked(reason: &str) -> ColumnRules {
 fn changed_row(change: &Change) -> Result<&StoredRow> {
     match change {
         Change::Update { row, .. } | Change::Delete { row } => Ok(row),
-        Change::Insert { .. } => bail!("Add a key with SET in the query screen"),
+        Change::Insert { .. } => bail!(said!("Add a key with SET in the query screen")),
     }
 }
 
@@ -628,7 +640,7 @@ fn changed_row(change: &Change) -> Result<&StoredRow> {
 fn plain_text(bytes: Vec<u8>) -> Result<String> {
     String::from_utf8(bytes)
         .ok()
-        .context("This value holds bytes that are not text, so it cannot be edited here")
+        .context(said!("This value holds bytes that are not text, so it cannot be edited here"))
 }
 
 pub fn statements(table: &Table, changes: &[Change]) -> Result<Vec<String>> {
@@ -646,7 +658,7 @@ pub fn statements(table: &Table, changes: &[Change]) -> Result<Vec<String>> {
 fn commands(table: &Table, change: &Change) -> Result<Vec<Vec<Vec<u8>>>> {
     let words = |words: &[&str]| words.iter().map(|word| word.as_bytes().to_vec()).collect::<Vec<_>>();
     let row = changed_row(change)?;
-    let key = row.key.first().context("The row has no key")?.as_str();
+    let key = row.key.first().context(said!("The row has no key"))?.as_str();
     let Change::Update { cells, .. } = change else { return Ok(vec![words(&["DEL", key])]) };
     let mut commands = Vec::new();
     for cell in cells {
@@ -655,7 +667,7 @@ fn commands(table: &Table, change: &Change) -> Result<Vec<Vec<Vec<u8>>>> {
             (TTL, Some(seconds)) => {
                 let seconds: u32 =
                     seconds.trim().parse().ok().filter(|seconds| *seconds > 0).with_context(|| {
-                        format!("The ttl of {key} takes whole seconds from 1 up, or NULL to keep the key")
+                        tr!("The ttl of %{key} takes whole seconds from 1 up, or NULL to keep the key", key)
                     })?;
                 commands.push(words(&["EXPIRE", key, &seconds.to_string()]));
             }
@@ -668,10 +680,10 @@ fn commands(table: &Table, change: &Change) -> Result<Vec<Vec<Vec<u8>>>> {
                         let before = hash_fields(cell.original.as_deref().unwrap_or("{}"))?;
                         commands.extend(hash_commands(key, &before, &hash_fields(value)?)?);
                     }
-                    _ => bail!("Only strings and hashes can be edited here"),
+                    _ => bail!(said!("Only strings and hashes can be edited here")),
                 }
             }
-            (name, _) => bail!("The {name} of {key} cannot be changed here"),
+            (name, _) => bail!(said!("The %{name} of %{key} cannot be changed here", name, key)),
         }
     }
     Ok(commands)
@@ -679,7 +691,7 @@ fn commands(table: &Table, change: &Change) -> Result<Vec<Vec<Vec<u8>>>> {
 
 fn hash_fields(json: &str) -> Result<BTreeMap<String, String>> {
     serde_json::from_str(json).context(
-        "Write a hash as a JSON object with every value in quotes, such as {\"name\": \"Ada\", \"age\": \"36\"}",
+        said!("Write a hash as a JSON object with every value in quotes, such as {\"name\": \"Ada\", \"age\": \"36\"}"),
     )
 }
 
@@ -690,7 +702,7 @@ fn hash_commands(
     after: &BTreeMap<String, String>,
 ) -> Result<Vec<Vec<Vec<u8>>>> {
     if after.is_empty() {
-        bail!("Redis has no empty hashes. Delete the key {key} instead");
+        bail!(said!("Redis has no empty hashes. Delete the key %{key} instead", key));
     }
     let bytes = |word: &str| word.as_bytes().to_vec();
     let changed = after.iter().filter(|(name, value)| before.get(*name) != Some(*value));
@@ -897,7 +909,7 @@ fn split_command(line: &str) -> Result<Vec<Vec<u8>>> {
             }
         };
         if after.starts_with(|next: char| !next.is_whitespace()) {
-            bail!("Put a space after the closing quote");
+            bail!(said!("Put a space after the closing quote"));
         }
         words.push(word);
         rest = after.trim_start();
@@ -917,7 +929,7 @@ fn quoted_word(text: &str, quote: char) -> Result<(Vec<u8>, &str)> {
             word.extend(next.encode_utf8(&mut [0; MAX_CHAR_BYTES]).bytes());
             continue;
         }
-        let escaped = chars.next().context("The command ends inside quotes")?;
+        let escaped = chars.next().context(said!("The command ends inside quotes"))?;
         if quote == '\'' {
             // Single quotes only escape themselves.
             if escaped != '\'' {
@@ -932,13 +944,13 @@ fn quoted_word(text: &str, quote: char) -> Result<(Vec<u8>, &str)> {
             't' => word.push(b'\t'),
             'x' => {
                 let code = chars.as_str().get(..2).and_then(|digits| u8::from_str_radix(digits, 16).ok());
-                word.push(code.context("Write two hexadecimal digits after \\x")?);
+                word.push(code.context(said!("Write two hexadecimal digits after \\x"))?);
                 chars = chars.as_str()[2..].chars();
             }
             other => word.extend(other.encode_utf8(&mut [0; MAX_CHAR_BYTES]).bytes()),
         }
     }
-    bail!("The command ends inside quotes")
+    bail!(said!("The command ends inside quotes"))
 }
 
 /// Says what the server said, without the client's own words around it.

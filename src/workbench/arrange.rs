@@ -18,7 +18,7 @@ pub fn sections(connections: &[Connection], search: &str) -> Vec<Section> {
         let text = format!("{} {} {}", connection.name, connection.group, connection.url).to_lowercase();
         search.split_whitespace().all(|word| text.contains(word))
     };
-    let mut favourites = Section { title: "Favourites".into(), places: Vec::new() };
+    let mut favourites = Section { title: tr!("Favourites"), places: Vec::new() };
     let mut sections = vec![Section { title: String::new(), places: Vec::new() }];
     for (place, connection) in connections.iter().enumerate().filter(|(_, connection)| is_found(connection)) {
         if connection.is_favourite {

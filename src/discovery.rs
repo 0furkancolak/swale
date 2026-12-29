@@ -47,7 +47,7 @@ impl Found {
     pub fn product_label(&self) -> String {
         let label = self.product.label();
         match &self.version {
-            _ if self.is_guess => format!("Probably {label}"),
+            _ if self.is_guess => tr!("Probably %{label}", label),
             Some(version) => format!("{label} {version}"),
             None => label.to_owned(),
         }

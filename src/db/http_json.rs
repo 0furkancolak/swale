@@ -53,7 +53,8 @@ pub struct AnswerTooLarge;
 
 impl std::fmt::Display for AnswerTooLarge {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "The answer is larger than {} MB. Ask for less", MAX_ANSWER_BYTES / 1024 / 1024)
+        let size = MAX_ANSWER_BYTES / 1024 / 1024;
+        formatter.write_str(&tr!("The answer is larger than %{size} MB. Ask for less", size))
     }
 }
 
@@ -105,7 +106,10 @@ impl JsonServer {
 
     fn address(&self, path: &[&str], options: &[(&str, &str)]) -> Result<Url> {
         let mut url = self.base.clone();
-        url.path_segments_mut().map_err(|()| anyhow!("This URL cannot have a path"))?.clear().extend(path);
+        url.path_segments_mut()
+            .map_err(|()| anyhow!(said!("This URL cannot have a path")))?
+            .clear()
+            .extend(path);
         if !options.is_empty() {
             url.query_pairs_mut().extend_pairs(options);
         }
@@ -115,7 +119,7 @@ impl JsonServer {
     async fn send(&self, request: RequestBuilder) -> Result<Value> {
         tokio::select! {
             answer = self.receive(request) => answer,
-            () = self.cancelled.notified() => bail!("Cancelled"),
+            () = self.cancelled.notified() => bail!(said!("Cancelled")),
         }
     }
 
@@ -143,7 +147,7 @@ impl JsonServer {
         let plain_text = answer.as_str().filter(|text| !text.trim().is_empty()).map(str::to_owned);
         match (self.read_error)(&answer).or(plain_text) {
             Some(reason) => bail!("{reason}"),
-            None => bail!("The server answered {status}"),
+            None => bail!(said!("The server answered %{status}", status)),
         }
     }
 }
@@ -162,15 +166,15 @@ impl TypedRequest {
         let (method, rest) = first_word(statement);
         let (address, body) = first_word(rest);
         if address.is_empty() {
-            bail!("Type a method and a path, for example GET /");
+            bail!(said!("Type a method and a path, for example GET /"));
         }
         let (path, options) =
             address.split_once('?').map_or((address, None), |(path, options)| (path, Some(options)));
-        let method = method.to_ascii_uppercase().parse().context("This is not an HTTP method")?;
+        let method = method.to_ascii_uppercase().parse().context(said!("This is not an HTTP method"))?;
         let body = if body.is_empty() {
             None
         } else {
-            Some(serde_json::from_str(body).context("The body is not valid JSON")?)
+            Some(serde_json::from_str(body).context(said!("The body is not valid JSON"))?)
         };
         Ok(Self { method, path: path.into(), options: options.map(str::to_owned), body })
     }
@@ -186,9 +190,9 @@ fn first_word(text: &str) -> (&str, &str) {
 fn base_url(url: &Url, default_port: u16) -> Result<Url> {
     let is_secure = url.query_pairs().any(|(name, value)| name == "secure" && value == "true");
     let scheme = if is_secure { "https" } else { "http" };
-    let host = url.host_str().context("The URL has no host")?;
+    let host = url.host_str().context(said!("The URL has no host"))?;
     let port = url.port().unwrap_or(default_port);
-    Url::parse(&format!("{scheme}://{host}:{port}")).context("This is not a valid connection URL")
+    Url::parse(&format!("{scheme}://{host}:{port}")).context(said!("This is not a valid connection URL"))
 }
 
 pub fn percent_decode(encoded: &str) -> String {

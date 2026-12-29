@@ -95,14 +95,15 @@ impl ConnectionUrl {
 
     fn server_url(&self, scheme: &str, port: Option<u16>, options: &[(String, String)]) -> Result<String> {
         if self.host.trim().is_empty() {
-            bail!("The host is missing");
+            bail!(said!("The host is missing"));
         }
         let is_bare_ipv6 = self.host.contains(':') && !self.host.starts_with('[');
         let host = if is_bare_ipv6 { format!("[{}]", self.host) } else { self.host.clone() };
 
         let mut url = Url::parse(&format!("{scheme}://localhost"))?;
-        url.set_host(Some(host.trim())).with_context(|| format!("{} is not a valid host", self.host))?;
-        let refused = |()| anyhow!("The connection details do not form a valid URL");
+        url.set_host(Some(host.trim()))
+            .with_context(|| said!("%{host} is not a valid host", host = self.host))?;
+        let refused = |()| anyhow!(said!("The connection details do not form a valid URL"));
         // DNS also says the ports.
         url.set_port(port.filter(|_| scheme != DNS_SCHEME)).map_err(refused)?;
         url.set_username(&self.user).map_err(refused)?;
@@ -135,20 +136,20 @@ impl ConnectionUrl {
     pub fn through_local_port(&self, port: u16) -> Result<Self> {
         let engine = self.product.engine();
         if engine.is_file() {
-            bail!("A file needs no SSH server");
+            bail!(said!("A file needs no SSH server"));
         }
         if self.finds_servers_in_dns {
-            bail!("Servers that are looked up in DNS cannot be reached through an SSH server");
+            bail!(said!("Servers that are looked up in DNS cannot be reached through an SSH server"));
         }
         if engine == Engine::Postgres {
             return Ok(Self { port: Some(port), ..self.clone() });
         }
         if self.requires_tls {
-            bail!(
-                "Swale cannot check the certificate of {} through an SSH server. Turn off \"Require TLS\": the \
+            bail!(said!(
+                "Swale cannot check the certificate of %{product} through an SSH server. Turn off \"Require TLS\": the \
                  connection is encrypted up to the SSH server, and from there on only if the server offers it",
-                self.product.label()
-            );
+                product = self.product.label()
+            ));
         }
         let mut local = Self { host: "127.0.0.1".into(), port: Some(port), ..self.clone() };
         if engine == Engine::MongoDb {
@@ -168,7 +169,8 @@ impl ConnectionUrl {
     }
 
     fn file_url(&self) -> Result<String> {
-        let path = path_in_url(self.database.trim()).context("Choose a file, or type its whole path")?;
+        let path =
+            path_in_url(self.database.trim()).context(said!("Choose a file, or type its whole path"))?;
         let mut url = Url::parse(&format!("{}:///", Engine::Sqlite.scheme()))?;
         url.set_path(&path.replace('%', "%25"));
         Ok(url.into())
@@ -231,7 +233,7 @@ fn begins_with_drive(path: &str) -> bool {
 /// What a driver gets: the scheme of its engine, only the options it knows, and the password apart.
 pub fn for_driver(url: &str, password: Option<&str>) -> Result<(Engine, String, Option<String>)> {
     let Some(pasted) = parse(url) else {
-        bail!(unknown_scheme(url).unwrap_or_else(|| "This is not a valid connection URL".to_owned()));
+        bail!(unknown_scheme(url).unwrap_or_else(|| tr!("This is not a valid connection URL")));
     };
     let password = password.map(str::to_owned).or(pasted.password);
     let connection = pasted.url;
@@ -315,9 +317,9 @@ pub fn unknown_scheme(text: &str) -> Option<String> {
     let is_known =
         Url::parse(&format!("{scheme}://localhost")).is_ok_and(|url| Product::of_url(&url).is_some());
     Some(if is_known {
-        "This is not a valid connection URL".to_owned()
+        tr!("This is not a valid connection URL")
     } else {
-        format!("Swale does not know {scheme}:// addresses. It opens {}", known.join(", "))
+        tr!("Swale does not know %{scheme}:// addresses. It opens %{known}", scheme, known = known.join(", "))
     })
 }
 

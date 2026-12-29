@@ -51,7 +51,7 @@ pub fn check_download(_installer: &Path, _version: Version) -> io::Result<()> {
 }
 
 pub fn install(program: &Path, installer: &Path, version: Version) -> io::Result<()> {
-    let app = app_of(program).ok_or_else(|| io::Error::other("this is not an installed app"))?;
+    let app = app_of(program).ok_or_else(|| io::Error::other(tr!("this is not an installed app")))?;
     let new = app.with_file_name(format!(".{}-new.app", super::NAME));
     remove(&new)?;
     let result = copy_from_image(installer, &new)
@@ -79,12 +79,14 @@ fn copy_from_image(image: &Path, new: &Path) -> io::Result<()> {
 fn only_app_in(folder: &Path) -> io::Result<PathBuf> {
     let paths = fs::read_dir(folder)?.filter_map(|entry| Some(entry.ok()?.path()));
     let mut apps = paths.filter(|path| path.extension() == Some(OsStr::new("app")) && !path.is_symlink());
-    apps.next().ok_or_else(|| io::Error::other("the disk image has no app"))
+    apps.next().ok_or_else(|| io::Error::other(tr!("the disk image has no app")))
 }
 
 fn check(app: &Path, version: Version) -> io::Result<()> {
     run(quiet("/usr/bin/codesign").args(["--verify", "--deep", "--strict", "-R", REQUIREMENT]).arg(app))
-        .map_err(|error| io::Error::other(format!("the signature of the download is not valid: {error}")))?;
+        .map_err(|error| {
+            io::Error::other(tr!("the signature of the download is not valid: %{error}", error))
+        })?;
     let mut read = quiet("/usr/bin/plutil");
     read.args(["-extract", "CFBundleShortVersionString", "raw", "-o", "-"])
         .arg(app.join("Contents/Info.plist"));
@@ -92,7 +94,7 @@ fn check(app: &Path, version: Version) -> io::Result<()> {
     if String::from_utf8_lossy(&found).trim() == version.to_string() {
         Ok(())
     } else {
-        Err(io::Error::other(format!("the download is not version {version}")))
+        Err(io::Error::other(tr!("the download is not version %{version}", version)))
     }
 }
 

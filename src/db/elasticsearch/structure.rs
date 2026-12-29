@@ -34,11 +34,11 @@ impl Elasticsearch {
 fn facts_of(sizes: &Value) -> Vec<Fact> {
     let total = &sizes["_all"]["primaries"];
     let facts = [
-        ("Documents", total["docs"]["count"].as_u64().map(Quantity::Count)),
+        (tr!("Documents"), total["docs"]["count"].as_u64().map(Quantity::Count)),
         // A changed document stays as a deleted one until the server tidies up.
-        ("Deleted, not yet removed", total["docs"]["deleted"].as_u64().map(Quantity::Count)),
-        ("Size", total["store"]["size_in_bytes"].as_u64().map(Quantity::Bytes)),
-        ("Shards", sizes["_shards"]["total"].as_u64().map(Quantity::Count)),
+        (tr!("Deleted, not yet removed"), total["docs"]["deleted"].as_u64().map(Quantity::Count)),
+        (tr!("Size"), total["store"]["size_in_bytes"].as_u64().map(Quantity::Bytes)),
+        (tr!("Shards"), sizes["_shards"]["total"].as_u64().map(Quantity::Count)),
     ];
     facts.into_iter().filter_map(|(name, value)| Some(Fact { name, value: value? })).collect()
 }
@@ -67,10 +67,10 @@ fn add_fields(parent: &str, properties: &Value, columns: &mut Vec<ColumnDetails>
 }
 
 fn describe_field(field: &Value) -> String {
-    let analyzer = field["analyzer"].as_str().map(|name| format!("analyzer {name}"));
-    let format = field["format"].as_str().map(|format| format!("format {format}"));
+    let analyzer = field["analyzer"].as_str().map(|name| tr!("analyzer %{name}", name));
+    let format = field["format"].as_str().map(|format| tr!("format %{format}", format));
     let is_hidden = field["index"] == false;
-    let parts = [analyzer, format, is_hidden.then(|| "cannot be searched".to_owned())];
+    let parts = [analyzer, format, is_hidden.then(|| tr!("cannot be searched"))];
     parts.into_iter().flatten().collect::<Vec<_>>().join(", ")
 }
 

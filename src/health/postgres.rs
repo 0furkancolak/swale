@@ -6,8 +6,8 @@ use super::{
 pub const CHECKS: &[Check] = &[
     Check {
         severity: Urgent,
-        title: "Transaction numbers are running out",
-        reason: "PostgreSQL stops accepting writes when they are used up. VACUUM FREEZE makes room again.",
+        title: phrase!("Transaction numbers are running out"),
+        reason: phrase!("PostgreSQL stops accepting writes when they are used up. VACUUM FREEZE makes room again."),
         statement: "
             select datname,
                    format('%s million of 2,147 million used', age(datfrozenxid) / 1000000),
@@ -18,8 +18,8 @@ pub const CHECKS: &[Check] = &[
     },
     Check {
         severity: Urgent,
-        title: "A counter is almost full",
-        reason: "Inserts fail once an automatic number no longer fits its column.",
+        title: phrase!("A counter is almost full"),
+        reason: phrase!("Inserts fail once an automatic number no longer fits its column."),
         // The column can be narrower than its sequence, and then fills up first.
         statement: "
             select format('%I.%I.%I', table_schema.nspname, owner.relname, attribute.attname),
@@ -45,8 +45,8 @@ pub const CHECKS: &[Check] = &[
     },
     Check {
         severity: Urgent,
-        title: "Sessions are waiting for a lock",
-        reason: "They stay stuck until the session that holds the lock finishes.",
+        title: phrase!("Sessions are waiting for a lock"),
+        reason: phrase!("They stay stuck until the session that holds the lock finishes."),
         statement: "
             select format('Session %s', pid),
                    format('Waiting for session %s: %s',
@@ -59,8 +59,8 @@ pub const CHECKS: &[Check] = &[
     },
     Check {
         severity: Urgent,
-        title: "An index is broken",
-        reason: "A failed CREATE INDEX CONCURRENTLY left it behind. Writes pay for it, and queries cannot use it.",
+        title: phrase!("An index is broken"),
+        reason: phrase!("A failed CREATE INDEX CONCURRENTLY left it behind. Writes pay for it, and queries cannot use it."),
         statement: "
             select format('%I.%I', nspname, index.relname),
                    format('On %s', indrelid::regclass),
@@ -75,8 +75,8 @@ pub const CHECKS: &[Check] = &[
     },
     Check {
         severity: Advice,
-        title: "A transaction has been open for long",
-        reason: "While it is open, deleted rows cannot be cleaned up and its locks stay in place.",
+        title: phrase!("A transaction has been open for long"),
+        reason: phrase!("While it is open, deleted rows cannot be cleaned up and its locks stay in place."),
         statement: "
             select format('Session %s', pid),
                    format('%s, open for %s minutes: %s', state,
@@ -90,8 +90,8 @@ pub const CHECKS: &[Check] = &[
     },
     Check {
         severity: Advice,
-        title: "A table has no primary key",
-        reason: "Rows cannot be told apart, and logical replication cannot update or delete them.",
+        title: phrase!("A table has no primary key"),
+        reason: phrase!("Rows cannot be told apart, and logical replication cannot update or delete them."),
         statement: "
             select format('%I.%I', nspname, relname),
                    case when reltuples < 0 then 'Row count unknown'
@@ -107,8 +107,8 @@ pub const CHECKS: &[Check] = &[
     },
     Check {
         severity: Advice,
-        title: "A foreign key has no index",
-        reason: "Every delete or key change in the referenced table reads this whole table.",
+        title: phrase!("A foreign key has no index"),
+        reason: phrase!("Every delete or key change in the referenced table reads this whole table."),
         // An index helps when its first columns are the key's columns, in any order.
         statement: "
             select format('%I.%I', nspname, relname),
@@ -135,8 +135,8 @@ pub const CHECKS: &[Check] = &[
     },
     Check {
         severity: Advice,
-        title: "Two indexes are the same",
-        reason: "The copy slows down every write and takes space for nothing.",
+        title: phrase!("Two indexes are the same"),
+        reason: phrase!("The copy slows down every write and takes space for nothing."),
         // Keeps the one that backs a constraint, else the older one.
         statement: "
             select format('%I.%I', nspname, index.relname),
@@ -162,8 +162,8 @@ pub const CHECKS: &[Check] = &[
     },
     Check {
         severity: Advice,
-        title: "An index is never used",
-        reason: "Nothing has read it since the statistics began. Replicas count their own use, so look there too.",
+        title: phrase!("An index is never used"),
+        reason: phrase!("Nothing has read it since the statistics began. Replicas count their own use, so look there too."),
         statement: "
             select format('%I.%I', schemaname, indexrelname),
                    format('%s, on %I', pg_size_pretty(pg_relation_size(indexrelid)), relname),
@@ -178,8 +178,8 @@ pub const CHECKS: &[Check] = &[
     },
     Check {
         severity: Advice,
-        title: "A large table is often read from start to end",
-        reason: "Queries that need a few of its rows may be missing an index.",
+        title: phrase!("A large table is often read from start to end"),
+        reason: phrase!("Queries that need a few of its rows may be missing an index."),
         statement: "
             select format('%I.%I', schemaname, relname),
                    format('%s full reads of about %s rows, %s by index', seq_scan, n_live_tup, coalesce(idx_scan, 0)),
@@ -192,8 +192,8 @@ pub const CHECKS: &[Check] = &[
     },
     Check {
         severity: Advice,
-        title: "A table is full of deleted rows",
-        reason: "They take space and slow down reads until a vacuum clears them.",
+        title: phrase!("A table is full of deleted rows"),
+        reason: phrase!("They take space and slow down reads until a vacuum clears them."),
         statement: "
             select format('%I.%I', schemaname, relname),
                    format('%s deleted, %s live', n_dead_tup, n_live_tup),
@@ -205,8 +205,8 @@ pub const CHECKS: &[Check] = &[
     },
     Check {
         severity: Advice,
-        title: "A table has never been analyzed",
-        reason: "Without statistics the planner guesses, and can choose slow plans.",
+        title: phrase!("A table has never been analyzed"),
+        reason: phrase!("Without statistics the planner guesses, and can choose slow plans."),
         statement: "
             select format('%I.%I', schemaname, relname),
                    format('About %s rows', n_live_tup),
@@ -219,8 +219,8 @@ pub const CHECKS: &[Check] = &[
     },
     Check {
         severity: Advice,
-        title: "A constraint was never checked on old rows",
-        reason: "Rows that break it may already be in the table.",
+        title: phrase!("A constraint was never checked on old rows"),
+        reason: phrase!("Rows that break it may already be in the table."),
         statement: "
             select format('%I.%I', nspname, relname),
                    conname::text,
