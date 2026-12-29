@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.4.1
 
 - Swale speaks English, German and Turkish. It takes the language of the system, and the settings have another choice.
 - A light appearance beside the dark one, under Appearance in the settings. It can also follow the system. Swale stays dark until you choose.
+- In a narrow window the buttons of a query go to a second line and no longer overlap.
 
 ## 0.4.0
 
