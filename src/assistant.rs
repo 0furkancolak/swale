@@ -81,7 +81,9 @@ pub enum Reach {
 }
 
 impl Reach {
-    pub const ALL: [Self; 4] = [
+    /// The program of Claude is not offered in the published app until Anthropic allows it, see `docs/SAFETY.md`.
+    pub const ALL: &[Self] = &[
+        #[cfg(feature = "own-claude")]
         Self::Program(Agent::Claude),
         Self::Program(Agent::Codex),
         Self::Program(Agent::Cursor),
@@ -104,14 +106,13 @@ impl Reach {
         }
     }
 
-    /// The one chosen last, or the first program that is installed.
+    /// The one chosen last, or else Claude. Names go to another company only when the person chose that.
     pub fn load() -> Self {
         let saved =
-            read_choice(REACH_FILE).and_then(|id| Self::ALL.into_iter().find(|reach| reach.id() == id));
-        saved.unwrap_or_else(|| {
-            let installed = Agent::ALL.into_iter().find(|agent| agent.path().is_some());
-            installed.map_or(Self::ApiKey, Self::Program)
-        })
+            read_choice(REACH_FILE).and_then(|id| Self::ALL.iter().copied().find(|reach| reach.id() == id));
+        let program = Self::Program(Agent::Claude);
+        let has_program = Self::ALL.contains(&program) && Agent::Claude.path().is_some();
+        saved.unwrap_or(if has_program { program } else { Self::ApiKey })
     }
 
     pub fn save(self) -> Result<()> {
@@ -188,9 +189,7 @@ pub fn remove_key() -> Result<()> {
 
 /// Claude in the way the person chose. Blocks while the keychain asks for permission.
 pub fn claude() -> Result<Claude, AskError> {
-    // An app that is given to others may not ask with the subscription of the person by itself, see `docs/SAFETY.md`.
-    // Beside a query the program runs in a terminal, where the person uses it.
-    if cfg!(feature = "own-claude") && Reach::load() == Reach::Program(Agent::Claude) {
+    if Reach::load() == Reach::Program(Agent::Claude) {
         let not_found = || AskError::Failed(anyhow!(Agent::Claude.not_found()));
         let program = Agent::Claude.path().ok_or_else(not_found)?;
         return Ok(Claude::Program(program));

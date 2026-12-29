@@ -34,7 +34,7 @@ Nafru Swale opens PostgreSQL as well as Redis in one window. On a development da
 - **Diagrams.** Tables and their relations, designs in DBML, and the steps that bring a design into a database.
 - **A view for each kind.** A tree of keys for Redis, documents for MongoDB and Qdrant.
 - **SSH tunnels.** Through the `ssh` of your computer, so `~/.ssh/config`, the agent and ProxyCommand keep working.
-- **Claude, Codex or Cursor as an assistant, if you like.** Ask opens the program you already use beside the query, with your plan, and it writes into the query file. Without one, a Claude API key does. It asks you before it reads rows of a production database, and nothing it writes runs by itself. A local MCP server can offer the structure to other clients and is off by default.
+- **Claude, Codex or Cursor as an assistant, if you like.** Ask Claude with your API key, or open the Codex or Cursor you already use beside the query, with your plan, and it writes into the query file. It asks you before it reads rows of a production database, and nothing it writes runs by itself. A local MCP server can offer the structure to other clients and is off by default.
 - **Updates.** The window tells when a new version is out and installs it when you click. On Linux it opens the download page. The daily look at GitHub can be turned off in the settings.
 
 Passwords stay in the system keychain and are never written to a readable file. [docs/SAFETY.md](docs/SAFETY.md) has all the rules, and what Nafru Swale cannot protect against.

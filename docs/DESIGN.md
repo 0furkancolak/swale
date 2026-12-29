@@ -52,7 +52,7 @@ One toolbar, not two: Data and Structure, the filter, the number of rows, load a
 
 ## Query
 
-The editor with its answers below, and one panel on the right, never two. The panel is the list of query files, or the assistant while one is open: Claude, Codex or Cursor in a terminal, which edits the file of this query. Each keeps its own width, because a terminal needs more room than a list.
+The editor with its answers below, and one panel on the right, never two. The panel is the list of query files, or the assistant while one is open: Codex or Cursor in a terminal, which edits the file of this query. Each keeps its own width, because a terminal needs more room than a list.
 
 What an assistant or another client asks for, to read rows or to run a change, stands in a strip at the bottom of the window. It is not a dialog, so that nothing is pressed by accident while typing.
 

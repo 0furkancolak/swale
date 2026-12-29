@@ -188,7 +188,7 @@ impl AskBar {
         };
         Button::new("model").ghost().small().label(label).dropdown_caret(true).dropdown_menu(
             move |menu, _, _| {
-                let menu = Reach::ALL.into_iter().fold(menu, |menu, reach| {
+                let menu = Reach::ALL.iter().copied().fold(menu, |menu, reach| {
                     let bar = bar.clone();
                     let item = PopupMenuItem::new(reach.label()).checked(reach == chosen);
                     menu.item(item.on_click(move |_, window, cx| {

@@ -21,7 +21,7 @@ Everything in Swale works without a mouse. This is the one list: a key that is n
 | ⌘⇧E | Go to the tree |
 | F6, ⇧F6 | Next, previous area: tree, page, answer |
 | ⌘R, F5 | Load again what the page shows |
-| ⌘I | Ask AI, which opens Claude Code, Codex or Cursor beside the query |
+| ⌘I | Ask AI, with Claude, or with Codex or Cursor beside the query |
 | ⌘⇧O | Overview |
 | ⌘⇧D | Diagram |
 | ⌘⇧H | Health |

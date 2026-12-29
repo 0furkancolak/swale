@@ -1,4 +1,4 @@
-//! Claude Code beside a query, with a script in its place: it reads what it is asked and writes the file.
+//! A program beside a query, with a script in its place: it reads what it is asked and writes the file.
 #![cfg(all(unix, feature = "driver"))]
 
 use std::{
@@ -21,11 +21,11 @@ use swale::{
     view::Workspace,
 };
 
-/// Waits for a line after each answer, as Claude does. The last argument is the request.
-const CLAUDE: &str = r#"#!/bin/sh
+/// Waits for a line after each answer, as the programs do. The last argument is the request.
+const PROGRAM: &str = r#"#!/bin/sh
 for last; do :; done
-ask=$(echo "$last" | sed 's/Do what \(.*\) asks\./\1/')
-[ -z "$ANTHROPIC_API_KEY" ] || exit 1
+ask=$(echo "$last" | sed 's/.*Do what \(.*\) asks\./\1/')
+[ -z "$ANTHROPIC_API_KEY$OPENAI_API_KEY" ] || exit 1
 grep -q 'orders' .swale/about-*.md || exit 1
 while :; do
     file=$(sed -n 's/^The query is in the file `\(.*\)`\.$/\1/p' "$ask")
@@ -93,7 +93,7 @@ fn wait_until(cx: &mut TestAppContext, what: &str, mut is_done: impl FnMut(&mut 
 }
 
 #[gpui_kit::test]
-async fn claude_writes_the_file_of_the_query(cx: &mut TestAppContext) {
+async fn a_program_writes_the_file_of_the_query(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let folder = std::env::temp_dir().join(format!("swale-claude-window-{}", std::process::id()));
     _ = fs::remove_dir_all(&folder);
@@ -101,11 +101,17 @@ async fn claude_writes_the_file_of_the_query(cx: &mut TestAppContext) {
     // SAFETY: this is the only test of the process, and nothing else reads the environment yet.
     unsafe { std::env::set_var("SWALE_DATA_DIR", &folder) };
     swale::secrets::keep_in_memory();
-    let claude = folder.join("claude");
-    fs::write(&claude, CLAUDE).unwrap();
-    fs::set_permissions(&claude, fs::Permissions::from_mode(0o700)).unwrap();
-    Agent::Claude.choose(&claude).unwrap();
+    // The published app does not open Claude, also when an earlier build noted that choice.
+    let has_claude = cfg!(feature = "own-claude");
+    let agent = if has_claude { Agent::Claude } else { Agent::Codex };
+    let program = folder.join("program");
+    fs::write(&program, PROGRAM).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+    Agent::Claude.choose(&program).unwrap();
     Reach::Program(Agent::Claude).save().unwrap();
+    assert_eq!(Reach::load() == Reach::Program(Agent::Claude), has_claude);
+    agent.choose(&program).unwrap();
+    Reach::Program(agent).save().unwrap();
     let file = folder.join("shop.db");
     let tables =
         "CREATE TABLE orders (id INTEGER PRIMARY KEY); CREATE TABLE customers (id INTEGER PRIMARY KEY)";
@@ -148,7 +154,7 @@ async fn claude_writes_the_file_of_the_query(cx: &mut TestAppContext) {
     };
     assert_eq!(saved().len(), 1, "the query became a file");
 
-    // The same Claude gets the next one.
+    // The same program gets the next one.
     shown.click("ask-claude", cx);
     shown.write("second", cx);
     shown.press("enter", cx);
@@ -157,7 +163,7 @@ async fn claude_writes_the_file_of_the_query(cx: &mut TestAppContext) {
     // It has Swale beside it. What it wants to read waits for the person.
     let bridge = fs::read_dir(queries.join(".swale")).unwrap().map(|file| file.unwrap());
     let bridge = bridge.filter(|file| file.file_name().to_string_lossy().starts_with("bridge-")).count();
-    assert_eq!(bridge, 1);
+    assert_eq!(bridge, usize::from(has_claude), "Codex gets it as an argument");
     for (button, is_allowed) in [("allow-rows", true), ("refuse-rows", false)] {
         let asks = asks::folder_in(&folder);
         let ask = Ask::new(connection_id.clone(), String::new(), "orders".into(), "Claude".into());

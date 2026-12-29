@@ -34,7 +34,7 @@ Nafru Swale, PostgreSQL'i de Redis'i de aynı pencerede açar. Geliştirme verit
 - **Diyagramlar.** Tablolar ve ilişkileri, DBML ile tasarımlar ve tasarımı veritabanına taşıyan adımlar.
 - **Her türe kendi görünümü.** Redis için anahtar ağacı, MongoDB ve Qdrant için belgeler.
 - **SSH tünelleri.** Bilgisayarınızdaki `ssh` kullanılır, bu yüzden `~/.ssh/config`, agent ve ProxyCommand çalışmaya devam eder.
-- **İsteğe bağlı yardımcı: Claude, Codex ya da Cursor.** Ask, bilgisayarınızda kullandığınız programı kendi aboneliğinizle sorgunun yanında açar ve program sorgu dosyasına yazar. Hiçbiri yoksa Claude API anahtarı kullanılır. Canlı bir veritabanının satırlarını okumadan önce size sorar, yazdığı hiçbir şey kendiliğinden çalışmaz. Yerel bir MCP sunucusu yapıyı başka istemcilere sunabilir, varsayılan olarak kapalıdır.
+- **İsteğe bağlı yardımcı: Claude, Codex ya da Cursor.** Claude'a kendi API anahtarınızla sorabilir ya da kullandığınız Codex veya Cursor'u kendi aboneliğinizle sorgunun yanında açabilirsiniz; program sorgu dosyasına yazar. Canlı bir veritabanının satırlarını okumadan önce size sorar, yazdığı hiçbir şey kendiliğinden çalışmaz. Yerel bir MCP sunucusu yapıyı başka istemcilere sunabilir, varsayılan olarak kapalıdır.
 - **Güncelleme.** Yeni sürüm çıkınca pencere haber verir, tıkladığınızda indirip kurar. Linux'ta indirme sayfasını açar. GitHub'a günde bir bakar, bunu ayarlardan kapatabilirsiniz.
 
 Parolalar sistemin anahtarlığında durur ve okunabilir bir dosyaya hiç yazılmaz. Bütün kurallar ve Nafru Swale'in koruyamadığı durumlar [docs/SAFETY.md](docs/SAFETY.md) dosyasındadır (İngilizce).

@@ -100,7 +100,7 @@ impl ClaudeReach {
         let (chosen, view) = (self.chosen, cx.entity());
         let button = Button::new("claude-reach").outline().small().label(chosen.label()).dropdown_caret(true);
         button.dropdown_menu(move |menu, _, _| {
-            Reach::ALL.into_iter().fold(menu, |menu, reach| {
+            Reach::ALL.iter().copied().fold(menu, |menu, reach| {
                 let view = view.clone();
                 let item = PopupMenuItem::new(reach.label()).checked(reach == chosen);
                 menu.item(item.on_click(move |_, window, cx| {

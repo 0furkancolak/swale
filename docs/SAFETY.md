@@ -112,11 +112,11 @@ Measured on macOS 27 with builds without a signing identity:
 
 ## The assistant through a program on this Mac
 
-The assistant asks Claude with an API key, or it opens Claude Code, Codex or Cursor: the program that the person installed and signed in to.
+The assistant asks Claude with an API key, or it opens Codex or Cursor: the program that the person installed and signed in to. A build made with `--features own-claude` also opens Claude Code. **The published app does not**, until Anthropic allows it: their terms do not say plainly whether an app that is given to others may open it.
 
 **Beside a query, Ask opens the program itself.** It is the program of the person, unchanged, in a terminal inside Swale, with their own sign-in and plan. They see and type everything there, as in any terminal. The programs differ in how much can be taken from them:
 
-- **Claude Code** works on the files of the query folder. It gets the tools that read and write files there, and none that runs a command or opens a web page (`--restricted`, `--tools`). The settings, hooks and MCP servers of the person do not count.
+- **Claude Code**, only with `own-claude`, works on the files of the query folder. It gets the tools that read and write files there, and none that runs a command or opens a web page (`--restricted`, `--tools`). The settings, hooks and MCP servers of the person do not count.
 - **Codex** reads files only with commands, so it keeps them. A permission profile gives them the query folder, the few system files that commands need, and no network. Tried with 0.180.0: other folders and the ones for temporary files could be neither read nor written. Check it again with each large version. Nothing asks for more, it is refused. Web search, apps, plugins and hooks are off. MCP servers in the person's own Codex settings stay on. A version that does not know these settings does not start.
 - **Cursor** gets a `.cursor/cli.json` in the query folder that denies commands and web pages, and on macOS the hidden folders of the home folder, where keys lie. It can still read other files. Its sandbox is on. MCP servers in the person's own Cursor settings stay on. It asks once for each connection whether the Swale server may be used, and Swale never answers.
 - Each reaches the database only through `swale mcp`, limited to the connection beside the query. So it reads structure, asks the person in the window each time it wants rows, and can propose changes but never run one. On a connection marked Staging or Development where clients may see rows, it does not ask.
@@ -126,7 +126,7 @@ The assistant asks Claude with an API key, or it opens Claude Code, Codex or Cur
 - It ends with its tab, and with Swale. One that does not answer within two seconds is stopped, with everything it started.
 - API keys are left out of its environment, so their plan is used and not a key.
 
-**Everything else in the published app asks with an API key only**, such as the diagram, and Ask where Claude Code is not installed. Anthropic's terms do not say plainly whether an app that is given to others may ask through the person's own `claude` with their subscription by itself. That way exists only in a build made with `--features own-claude`, and the rules below are about it.
+**Everything else in the published app asks with an API key only**, such as the diagram. With `own-claude` the app asks through the person's own `claude` there too, and the rules below are about that.
 
 1. Swale starts the program as it is. It never reads, asks for, keeps or passes on its sign-in, and leaves an API key out of its environment. A key that the person wrote into Claude's own settings is still used by Claude.
 2. The program gets no tools, no MCP servers, no skills and no hooks of the person. What an administrator set still holds. It starts in an empty folder, with a time limit and a limit for the answer, and Stop ends it.
